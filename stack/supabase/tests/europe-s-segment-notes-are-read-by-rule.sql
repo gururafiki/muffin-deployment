@@ -2,8 +2,8 @@
 --
 -- The vocabulary itself is proven in muffin-ingest, against the mirror these rows were generated
 -- from (`tests/unit/esef_rules.py`, nine captured reports, each rule mutation-proven). Here: the
--- rows exist where the lane reads them, nothing is enabled before the lane is live, and coverage
--- names only what the index holds. Label checks use only patterns free of `\b`, which a Postgres
+-- rows exist where the lane reads them, the regulator is enabled now that the lane is live, and
+-- coverage names only what the index holds. Label checks use only patterns free of `\b`, which a Postgres
 -- regular expression reads as a backspace, not a word boundary: the lane matches with Python.
 
 \set ON_ERROR_STOP on
@@ -17,8 +17,9 @@ begin
   if not exists (select 1 from market.data_source where code = 'xbrl-org') then
     raise exception 'xbrl-org must be a data_source: every ESEF filing and segment row names it';
   end if;
-  if (select enabled from market.disclosure_source where code = 'esef') then
-    raise exception 'esef must stay disabled until the lane has read a tiny subset live';
+  -- Enabled once the lane was live (20261128210000): coverage counts only an enabled source.
+  if not (select enabled from market.disclosure_source where code = 'esef') then
+    raise exception 'esef must be enabled: its lane is live and coverage counts only enabled sources';
   end if;
   if not exists (select 1 from market.segment_parser where regulator = 'esef') then
     raise exception 'esef has no parser version: its queue would compare against NULL';
@@ -68,6 +69,6 @@ begin
   end if;
 end $$;
 
-\echo ok: Europe's segment notes are read by rule, and nothing is enabled before the lane is live
+\echo ok: Europe's segment notes are read by rule, and the regulator is enabled
 
 rollback;
