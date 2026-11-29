@@ -1,0 +1,21 @@
+-- The `ingest` schema is dropped: the retired task ledger's backup has outlived its window.
+--
+-- Stage 3a of the universe-family spec retired the ledger (`ingest.task`, `attempt`, `facet`,
+-- `provider_budget` and their nine functions) on 2026-10-04: muffin-ingest#95 rolled at 18:12
+-- UTC, and muffin-deployment#416 carried its 274 live absences into `market.identifier_probe`.
+-- The schema stayed for 14 days as the backup (docs/deferred/2026-10-04-drop-the-ingest-schema.md),
+-- and was due to go on or after 2026-10-18. It was found still present on 2026-11-29.
+--
+-- Proven unused on production on 2026-11-29 (read-only):
+--   - each table's `n_tup_ins` and `n_tup_upd` are exactly the reading taken at the 10-04 roll
+--     (attempt 8,903 / 9,175, facet 8 / 4, provider_budget 7 / 4, task 48,318 / 101,677);
+--   - every table's `seq_scan` rose by exactly 55, one a day since 10-04: the nightly `pg_dump`;
+--   - no `ingest.attempt` row started after 2026-10-04 18:12 UTC;
+--   - no code in muffin-ingest or muffin-deployment names the schema outside migrations, except a
+--     docstring and the two guard tests of the ledger itself, deleted in this change.
+--
+-- `20261004160000_the_ledger_s_absences_become_observations.sql` is guarded on
+-- `to_regclass('ingest.task')`, so it stays valid on a rebuilt database. `if exists` makes this
+-- one valid there too.
+
+drop schema if exists ingest cascade;
