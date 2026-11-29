@@ -3,12 +3,15 @@
 --
 -- PARITY AGAINST SEC'S 20-F SPLITS (Honda, Sony, MUFG, read in a gate; decision 2 keeps them out of
 -- production) found the reader storing only Honda's and Sony's regions. Their business segments and
--- products were skipped as "no kind", because the heading rules knew only the JGAAP wording:
---   Honda 「(1) 事業の種類別セグメント情報」 and 「(2) 製品およびサービスに関する情報」 (hiragana);
---   Sony 「ビジネスセグメント情報」 and 「セグメント別損益」.
--- With these headings Honda's FY2025 products match its 20-F to the billion (四輪車 ¥15,819 bn, 二輪
--- ¥3,627 bn, 金融 ¥1,858 bn, パワープロダクツ ¥285 bn, その他 ¥100 bn). Most large Japanese companies
--- report under IFRS, so this is where the large-cap yield is.
+-- products were skipped as "no kind", because the heading rules knew only the JGAAP wording. Honda
+-- heads 「(1) 事業の種類別セグメント情報」 and 「(2) 製品およびサービスに関する情報」 (hiragana). With
+-- these headings Honda's FY2025 products match its 20-F to the billion (四輪車 ¥15,819 bn, 二輪
+-- ¥3,627 bn, 金融 ¥1,858 bn, パワープロダクツ ¥285 bn, その他 ¥100 bn).
+--
+-- EACH ALTERNATIVE IS ONE A HELD REPORT READS DIFFERENTLY WITHOUT, measured over every report the
+-- changed rules touch (1,134 of 21,286): 事業別 7 (Kubota), 事業の種類別 2 (SUBARU, Ricoh), および
+-- 60 (Daicel, Nichiban among them). Sony's 「ビジネスセグメント」 and 「セグメント別」 and a 製品・サービス
+-- form changed no report and are left out; Sony's tables place nothing either way.
 --
 -- THE FIRST PRODUCTION READ (2,687 reports) stored two total columns as members, each a split of
 -- its own at partition 2: Nippon Beet's 「合計額」 and Coca-Cola Bottlers Japan's 「報告セグメント
@@ -26,10 +29,10 @@ delete from market.segment_note_rule
          and pattern = '^\(?(連結|連結合計|連結計|合計|総計|計)\)?$|計上額$|^報告セグメント計$'));
 
 insert into market.segment_note_rule (regulator, rule, pattern, role, priority, note) values
-  ('edinet', 'heading', '報告セグメント|事業の種類別|事業別|ビジネスセグメント|セグメント別', 'business', 30,
-   'IFRS filers'' wording: Honda 事業の種類別セグメント情報, Sony ビジネスセグメント情報 (2026-11-29)'),
-  ('edinet', 'heading', '製品(及び|および|・)サービス', 'product', 20,
-   'Honda writes 製品およびサービス in hiragana (2026-11-29)'),
+  ('edinet', 'heading', '報告セグメント|事業の種類別|事業別', 'business', 30,
+   'IFRS filers'' wording: Honda, SUBARU and Ricoh 事業の種類別, Kubota 事業別 (2026-11-29)'),
+  ('edinet', 'heading', '製品(及び|および)サービス', 'product', 20,
+   'Honda, Daicel and Nichiban write 製品およびサービス in hiragana (2026-11-29)'),
   ('edinet', 'label', '^\(?(連結|連結合計|連結計|合計|合計額|総計|計)\)?$|計上額$|^報告セグメント(合)?計$', 'total', 110,
    '合計額 (Nippon Beet) and 報告セグメント合計 (Coca-Cola Bottlers Japan) are totals (2026-11-29)')
 on conflict (regulator, rule, pattern) do nothing;

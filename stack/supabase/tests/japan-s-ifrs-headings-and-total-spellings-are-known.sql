@@ -24,7 +24,7 @@ declare
   kind text;
 begin
   -- Headings: the kind the reader takes (the highest-priority non-skip pattern that matches).
-  foreach t in array array['(1) 事業の種類別セグメント情報', 'ビジネスセグメント情報', 'セグメント別損益',
+  foreach t in array array['(1) 事業の種類別セグメント情報', '事業別セグメント情報',
                            '3.報告セグメントごとの売上高、利益又は損失の金額に関する情報'] loop
     select role into kind from market.segment_note_rule
      where regulator = 'edinet' and rule = 'heading' and role <> 'skip' and t ~ pattern
@@ -33,8 +33,7 @@ begin
       raise exception 'the heading % reads as % rather than business', t, kind;
     end if;
   end loop;
-  foreach t in array array['(2) 製品およびサービスに関する情報', '1.製品及びサービスごとの情報',
-                           '製品・サービスごとの情報'] loop
+  foreach t in array array['(2) 製品およびサービスに関する情報', '1.製品及びサービスごとの情報'] loop
     select role into kind from market.segment_note_rule
      where regulator = 'edinet' and rule = 'heading' and role <> 'skip' and t ~ pattern
      order by priority desc limit 1;
