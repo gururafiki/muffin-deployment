@@ -1,0 +1,27 @@
+-- A Japanese split may anchor on the segment total its filing tags, and a long line is no heading
+-- (EDINET parser version 5, Phase 6c step 5).
+--
+-- THE FILING TAGS THE TOTAL OF ITS OWN SPLIT, on `jpcrp_cor:OperatingSegmentsAxis` at
+-- `ReportableSegmentsMember` or `TotalOfReportableSegmentsAndOthersMember`, even where no
+-- consolidated figure equals it (measured 2026-11-29). The reader anchored only on consolidated
+-- facts, so a segment table whose segments add up to the segment total and not to consolidated
+-- revenue placed nothing: Musashino Bank's segment 経常収益 (¥105,863 m against a consolidated
+-- ¥105,684 m), and the ordinary companies whose tables differ from consolidated revenue by items
+-- outside the segments. muffin-ingest now tries those segment totals for a table that places no
+-- revenue against a consolidated figure, so a table read today reads the same.
+--
+-- A LINE OF MORE THAN 60 CHARACTERS IS PROSE, NOT A HEADING. Musashino's list of its businesses
+-- (151 characters, 「…地域商社業務…」) made its business table a geography one.
+--
+-- The gate over every held report (21,286), version 4 against version 5: 1,060 revenue splits
+-- gained, none lost, 153 replaced (each where a later table, such as a bank's services or a total
+-- column read as a member, had taken a year the real segment table now places), over-covered
+-- revenue splits unchanged at 4.
+--
+-- A bank's gross-profit split (`total_income`) is NOT enabled here: its label row comes with the
+-- serving views that show it (docs/deferred/2026-11-28-a-bank-s-segment-split-is-its-total-income.md
+-- in the umbrella).
+--
+-- The parser version goes to 5, so every EDINET report is read again (no provider request).
+
+update market.segment_parser set version = 5 where regulator = 'edinet' and version < 5;
