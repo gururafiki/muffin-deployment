@@ -760,6 +760,27 @@
       changed_when: "'removed' in cf_secret_cleanup.stdout"
       failed_when: false
 
+    # GRAFANA'S STORED ADMIN PASSWORD IS NOT THE SECRET UNLESS SOMETHING MAKES IT SO.
+    # `GF_SECURITY_ADMIN_PASSWORD` is applied only when Grafana's database is first created, so the
+    # password stored then outlives the secret: measured 2026-09-17, the two differ, and API checks
+    # have had to replay panel SQL on the node instead. Reset the stored one from the container's
+    # own variable on every deploy. The value goes through a pipe inside the container
+    # (`--password-from-stdin`, Grafana 12.3.1), never through an argv or this task's log.
+    - name: Make Grafana's stored admin password the secret
+      shell: |
+        set -eu
+        c=""
+        for i in $(seq 1 36); do
+          c=$(docker ps -qf name=muffin_grafana | head -1)
+          if [ -n "$c" ] && docker exec "$c" wget -q -O /dev/null http://127.0.0.1:3000/api/health; then break; fi
+          c=""
+          sleep 5
+        done
+        [ -n "$c" ] || { echo "grafana never answered /api/health"; exit 1; }
+        docker exec "$c" sh -c 'printenv GF_SECURITY_ADMIN_PASSWORD | grafana cli admin reset-admin-password --password-from-stdin' > /dev/null
+        echo "reset"
+      changed_when: false
+
 # --- 6. Supabase post-deploy migrations ------------------------------------
 # App tables reference auth.users, which GoTrue creates on ITS first boot — so these
 # run after the stack is up, waiting for GoTrue's migrations, and are idempotent
