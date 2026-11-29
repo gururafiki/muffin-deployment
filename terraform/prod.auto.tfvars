@@ -34,5 +34,9 @@ boot_volume_size_in_gbs = 95
 # reports kept whole, China's PDFs no longer pruned; PAID, about $2.10 a month more), at 73%: the
 # database 36 GB, http-cache 35 GB of its 40 GB cap, raw 21 GB. Sized for EDINET's ten years
 # (~30 GB), ESEF (~2 GB) and China's kept reports, leaving ~25% free.
-data_volume_size_in_gbs = 185
+# Grown 185 -> 235 on 2026-11-29 (the user's decision; PAID, about $2.10 a month more), at 71%:
+# raw 48 GB (CNINFO 18, EDINET 15, SEC 5.4), the database 37 GB, http-cache 35 GB of its 40 GB cap.
+# China's no-row re-read (pass 12, ~31 GB of PDF fetches, kept since retention stopped) would have
+# passed the 80% disk alert with ~2 GB to spare at best.
+data_volume_size_in_gbs = 235
 data_volume_vpus_per_gb = 10
