@@ -24,6 +24,8 @@ begin
       from market.metric m
       cross join (values ('sec'), ('yfinance')) as s(code)
      where not m.is_derived
+       -- A SEGMENT METRIC (`total_income`) is stated only inside a segment split, never in a statement.
+       and m.category <> 'segment'
        and not exists (
          select 1 from market.metric_source_field f
           where f.metric_code = m.code and f.source_code = s.code)

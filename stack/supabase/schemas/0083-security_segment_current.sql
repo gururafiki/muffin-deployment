@@ -44,7 +44,8 @@ WITH newest AS (
             max(l.value) FILTER (WHERE l.metric_code = 'operating_income'::text) AS operating_income,
             max(l.value) FILTER (WHERE l.metric_code = 'capital_expenditure'::text) AS capital_expenditure,
             max(l.value) FILTER (WHERE l.metric_code = 'depreciation'::text) AS depreciation,
-            max(l.value) FILTER (WHERE l.metric_code = 'cost_of_revenue'::text) AS cost_of_revenue
+            max(l.value) FILTER (WHERE l.metric_code = 'cost_of_revenue'::text) AS cost_of_revenue,
+            max(l.value) FILTER (WHERE l.metric_code = 'total_income'::text) AS total_income
            FROM latest l
           GROUP BY l.security_id, l.source_code, l.axis, l.member_code
         ), ranked AS (
@@ -61,6 +62,7 @@ WITH newest AS (
             q.capital_expenditure,
             q.depreciation,
             q.cost_of_revenue,
+            q.total_income,
             max(q.period_ending) OVER (PARTITION BY q.security_id, q.source_code) AS source_newest,
             ds.priority AS source_priority
            FROM pivoted q
@@ -79,6 +81,7 @@ WITH newest AS (
             r.capital_expenditure,
             r.depreciation,
             r.cost_of_revenue,
+            r.total_income,
             r.source_newest,
             r.source_priority,
             dense_rank() OVER (PARTITION BY r.security_id ORDER BY r.source_newest DESC, r.source_priority DESC NULLS LAST, r.source_code) AS source_rank
@@ -121,7 +124,9 @@ WITH newest AS (
     sm.label AS member_label,
     lla.value AS long_lived_assets,
     gw.value AS goodwill,
-    p.source_code
+    p.source_code,
+    p.total_income,
+    round(100::numeric * p.total_income / NULLIF(sum(p.total_income) OVER (PARTITION BY p.security_id, p.axis), 0::numeric), 2) AS total_income_share_pct
    FROM chosen p
      CROSS JOIN LATERAL ( SELECT ax.kind
            FROM market.segment_axis ax

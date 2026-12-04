@@ -87,6 +87,8 @@ begin
   select count(*) into n
     from market.metric m
    where not m.is_derived
+     -- A SEGMENT METRIC (`total_income`) is stated only inside a segment split, never in a statement.
+     and m.category <> 'segment'
      and not exists (select 1 from market.xbrl_concept c where c.metric_code = m.code);
   if n <> 0 then
     raise exception '% reported metrics have no XBRL concept — they are invisible to the filer path with no error anywhere', n;
