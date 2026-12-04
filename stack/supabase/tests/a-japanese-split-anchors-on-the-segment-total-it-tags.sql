@@ -6,6 +6,8 @@
 
 begin;
 
+-- The state before the migration: version 4, and no total-income label (a later migration adds it).
+delete from market.segment_note_rule where regulator = 'edinet' and role = 'total_income';
 update market.segment_parser set version = 4 where regulator = 'edinet';
 create temp table others_before as
   select regulator, version from market.segment_parser where regulator <> 'edinet';

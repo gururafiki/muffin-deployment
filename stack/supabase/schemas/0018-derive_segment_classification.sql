@@ -88,7 +88,10 @@ begin
     insert into market.security_taxonomy (security_id, node_id, source_code, weight, as_of)
     select
       n.security_id, n.node_id,
-      case n.metric_code when 'revenue' then 'segment-revenue' else 'segment-profit' end,
+      -- A BANK'S TOTAL INCOME IS READ LIKE REVENUE (the user's decision of 2026-11-27): its
+      -- business lines are stated as gross operating profit and it has no revenue split.
+      case when n.metric_code in ('revenue', 'total_income') then 'segment-revenue'
+           else 'segment-profit' end,
       -- CLAMPED AT ZERO IN BOTH THE NUMERATOR AND THE DENOMINATOR (`greatest` above). A segment
       -- can lose money, and a negative in the denominator makes a share EXCEED 1 — with cloud +48
       -- and retail -8 an unclamped share is 48/40 = 1.2. A negative weight would also sort a
@@ -98,8 +101,12 @@ begin
     from by_node n
     join split_total t
       on t.security_id = n.security_id and t.metric_code = n.metric_code
-    where n.metric_code in ('revenue', 'operating_income')
+    where n.metric_code in ('revenue', 'operating_income', 'total_income')
       and t.total > 0
+      -- ONLY WHERE THE COMPANY HAS NO REVENUE SPLIT. Both would emit `segment-revenue` for one
+      -- node, and one statement carrying a conflict key twice fails whole (SQLSTATE 21000).
+      and not (n.metric_code = 'total_income' and exists (
+        select 1 from by_node r where r.security_id = n.security_id and r.metric_code = 'revenue'))
     -- `do update`, not `do nothing`: these rows are DERIVED, so a recomputation must replace them.
     -- The memberships that upsert `do nothing` are editorial choices a redeploy must not revert; a
     -- share of revenue is arithmetic and has no curation to protect.
