@@ -22,6 +22,10 @@ Commands (arguments are plain tokens, so they survive the ssh single quotes):
                     the real job, one partition a run. A GraphQL launch does NOT receive the job's
                     `run_tags` (only scheduler-created runs do), so pass --max-runtime.
     backfill-status --id <backfillId>
+    cancel-backfill --id <backfillId>
+                    every unfinished run of it goes: queued ones are cancelled and a run in
+                    flight is TERMINATED mid-step (`run_launcher.terminate`), as a roll would.
+                    The daemon acts on its next backfill iteration, not at once
     schedule-dry-run --schedule <name> --at 2026-09-26T00:00:00      read-only: what a tick would ask
     schedule-reset  --schedule <name>
                     back to the status DECLARED IN CODE. A schedule started or stopped by hand keeps
@@ -154,6 +158,8 @@ def main() -> None:
     )
     status = sub.add_parser("backfill-status")
     status.add_argument("--id", required=True)
+    cancel = sub.add_parser("cancel-backfill")
+    cancel.add_argument("--id", required=True)
     reset = sub.add_parser("schedule-reset")
     reset.add_argument("--schedule", required=True)
     dry = sub.add_parser("schedule-dry-run")
@@ -232,6 +238,13 @@ def main() -> None:
                 print(json.dumps(params, indent=1))
                 continue
             print(key, json.dumps(gql(mutation, {"p": params})))
+        return
+
+    if args.command == "cancel-backfill":
+        mutation = """mutation($id: String!) { cancelPartitionBackfill(backfillId: $id) {
+            __typename ... on CancelBackfillSuccess { backfillId } ... on PythonError { message }
+            ... on UnauthorizedError { message } } }"""
+        print(json.dumps(gql(mutation, {"id": args.id})))
         return
 
     if args.command == "backfill-status":
