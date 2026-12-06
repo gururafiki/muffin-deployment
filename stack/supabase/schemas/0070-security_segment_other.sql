@@ -35,7 +35,9 @@ WITH newest AS (
            FROM market.security_segment g
              JOIN newest n ON n.security_id = g.security_id
              LEFT JOIN market.security_filing f ON f.security_id = g.security_id AND f.accession_number = g.accession_number
-          WHERE (g.period_type = ANY (ARRAY['annual'::text, 'instant'::text])) AND g.period_ending > (n.period_ending - '3 years'::interval)
+          WHERE (g.period_type = 'annual'::text OR g.period_type = 'instant'::text AND (EXISTS ( SELECT 1
+                   FROM market.security_segment y
+                  WHERE y.security_id = g.security_id AND y.period_type = 'annual'::text AND y.period_ending = g.period_ending))) AND g.period_ending > (n.period_ending - '2 years 11 mons'::interval)
         )
  SELECT r.security_id,
     r.source_code,

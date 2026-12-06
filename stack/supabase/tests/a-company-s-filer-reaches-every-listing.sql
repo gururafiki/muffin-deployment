@@ -18,6 +18,10 @@
 
 begin;
 
+-- THE FIXTURE'S ROWS WERE READ AT VERSION 20, so the parser versions are pinned there: a later bump
+-- (SEC's 21 for the figures every filing now keeps) must not make them filings behind the parser.
+update market.segment_parser set version = 20 where regulator in ('sec', 'dart', 'cninfo');
+
 insert into market.security_type (code, name) values ('equity','Equity'), ('bond','Bond')
   on conflict do nothing;
 insert into market.data_source (code, name, priority) values

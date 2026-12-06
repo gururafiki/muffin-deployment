@@ -22,6 +22,9 @@
 --     A's and B's lines, the amendment restates A's (20). A group is one filing's statement,
 --     as a split is: only the amendment's line is shown, never B's 12 from the older one.
 --   * A qualified FY2022 figure lies outside the newest three years (FY2023..FY2025).
+--   * An instant at a quarter end is a 10-Q's, and the table is per fiscal year: only the instant on
+--     a year end shows. A 52/53-week filer's year end drifts, and `> newest - 3 years` showed a
+--     fourth year (Apple FY2023 beside FY2026); three years is 35 months.
 --   * A company whose only figures are qualified must not be counted as a company with segments.
 
 \set ON_ERROR_STOP on
@@ -35,7 +38,8 @@ insert into market.currency (code) values ('USD') on conflict do nothing;
 
 insert into market.security (security_id, name, security_type_code, country_iso2) values
   ('00000000-0000-0000-0000-000000020601','T206 Splitter Inc','equity','ZW'),
-  ('00000000-0000-0000-0000-000000020602','T206 Customers Only Inc','equity','ZW')
+  ('00000000-0000-0000-0000-000000020602','T206 Customers Only Inc','equity','ZW'),
+  ('00000000-0000-0000-0000-000000020603','T206 Drifting Year Inc','equity','ZW')
 on conflict do nothing;
 
 insert into market.security_filing
@@ -68,6 +72,19 @@ insert into market.security_segment
    partition_id, source_code, accession_number, reconciled_to, parent_axis, parent_member) values
   ('00000000-0000-0000-0000-000000020601','srt:ProductOrServiceAxis','x:A1Member','revenue','annual',date '2025-12-31',35,'USD',1,'sec-segments','0000000206-26-000001',60,'srt:ProductOrServiceAxis','x:AMember'),
   ('00000000-0000-0000-0000-000000020601','srt:ProductOrServiceAxis','x:A2Member','revenue','annual',date '2025-12-31',25,'USD',1,'sec-segments','0000000206-26-000001',60,'srt:ProductOrServiceAxis','x:AMember');
+
+-- Unplaced figures, unqualified and stored as before 2026-12-06: segment assets at the year end
+-- (shown) and at a quarter end (a 10-Q's, not shown); and a 52/53-week filer with four year ends,
+-- of which three are shown.
+insert into market.security_segment
+  (security_id, axis, member_code, metric_code, period_type, period_ending, value, currency_code,
+   partition_id, source_code, accession_number) values
+  ('00000000-0000-0000-0000-000000020601','srt:ProductOrServiceAxis','x:AssetsMember','total_assets','instant',date '2025-12-31',500,'USD',0,'sec-segments','0000000206-26-000001'),
+  ('00000000-0000-0000-0000-000000020601','srt:ProductOrServiceAxis','x:AssetsMember','total_assets','instant',date '2025-06-30',450,'USD',0,'sec-segments','0000000206-26-000001'),
+  ('00000000-0000-0000-0000-000000020603','srt:ProductOrServiceAxis','x:OtherMember','revenue','annual',date '2026-09-26',4,'USD',0,'sec-segments','0000000206-26-000003'),
+  ('00000000-0000-0000-0000-000000020603','srt:ProductOrServiceAxis','x:OtherMember','revenue','annual',date '2025-09-27',3,'USD',0,'sec-segments','0000000206-26-000003'),
+  ('00000000-0000-0000-0000-000000020603','srt:ProductOrServiceAxis','x:OtherMember','revenue','annual',date '2024-09-28',2,'USD',0,'sec-segments','0000000206-26-000003'),
+  ('00000000-0000-0000-0000-000000020603','srt:ProductOrServiceAxis','x:OtherMember','revenue','annual',date '2023-09-30',1,'USD',0,'sec-segments','0000000206-26-000003');
 
 refresh materialized view market.security_segment_spine;
 create temp table before_latest  as select * from market.security_segment_latest  where security_id::text like '00000000-0000-0000-0000-0000000206%';
@@ -105,6 +122,7 @@ declare
   wanted text := 'x:A1Member|srt:ConsolidationItemsAxis=srt:IntersegmentEliminationMember|4, '
                  'x:AMember|srt:ConsolidationItemsAxis=srt:IntersegmentEliminationMember|-3, '
                  'x:AMember|srt:MajorCustomersAxis=x:CustomerOneMember|20, '
+                 'x:AssetsMember||500, '
                  'x:BMember|x:BasisAxis=x:ConstantCurrencyMember|41, '
                  'x:CMember||5, '
                  'x:DMember||100';
@@ -159,7 +177,7 @@ begin
 
   -- 3. THE OTHER FIGURES: each from its newest filing, inside three years, never a placed one.
   select string_agg(member_code || '|' || qualifiers || '|' || value::text, ', '
-                    order by member_code, qualifiers)
+                    order by member_code collate "C", qualifiers collate "C")
     into shown
     from market.security_segment_other
    where security_id = '00000000-0000-0000-0000-000000020601' and period_ending = date '2025-12-31';
@@ -172,6 +190,18 @@ begin
      and period_ending in (date '2024-12-31', date '2022-12-31');
   if shown is not null then
     raise exception 'security_segment_other shows [%]: a superseded unplaced figure (FY2024 E at 9) or one older than the newest three years (FY2022)', shown;
+  end if;
+  select string_agg(period_ending::text, ', ' order by period_ending) into shown
+    from market.security_segment_other
+   where security_id = '00000000-0000-0000-0000-000000020601' and period_type = 'instant';
+  if shown is distinct from '2025-12-31' then
+    raise exception 'security_segment_other shows instants at [%]: only one on a year end belongs in a table per fiscal year', shown;
+  end if;
+  select string_agg(period_ending::text, ', ' order by period_ending) into shown
+    from market.security_segment_other
+   where security_id = '00000000-0000-0000-0000-000000020603';
+  if shown is distinct from '2024-09-28, 2025-09-27, 2026-09-26' then
+    raise exception 'a 52/53-week filer shows years [%]: three fiscal years, however the year end drifts', shown;
   end if;
   select count(*) into floor from market.security_segment_other
    where security_id = '00000000-0000-0000-0000-000000020602';
