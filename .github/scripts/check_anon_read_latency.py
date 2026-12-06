@@ -100,6 +100,9 @@ QUERIES = [
     # service_role fine in `fund_sector_weight`, `security_facets` and `price_series`.
     ("stock business lines", "security_segment_current?select=axis,kind,member_code,member_label,concept_name,revenue,operating_income,operating_margin_pct,revenue_share_pct,currency_code,period_ending&security_id=eq.1b68c902-a3dc-4cc9-8574-f431dacfd834&order=revenue.desc.nullslast"),
     ("stock business lines, nested", "security_segment_detail?select=parent_axis,parent_member,member_code,concept_name,revenue,operating_income,share_of_parent_pct,currency_code&security_id=eq.1b68c902-a3dc-4cc9-8574-f431dacfd834&order=revenue.desc.nullslast"),
+    # "More from the filing" (2026-12-06): every figure a filing states that no served split shows.
+    # Reads the raw table through a window per security, so it is timed like the split it sits under.
+    ("stock business lines, other figures", "security_segment_other?select=axis,kind,member_code,member_label,parent_member,qualifiers,metric_code,period_type,period_ending,value,currency_code,partition_id&security_id=eq.1b68c902-a3dc-4cc9-8574-f431dacfd834&order=period_ending.desc,axis,member_code"),
     # The macro probe left on 2026-11-08 with the edge's macro resource (Phase 6b).
     # The Sankey's right half. Six metric codes for one security across every annual period it has —
     # an `in.()` over a table of 3.29M rows, which is a different plan from the single-metric reads
