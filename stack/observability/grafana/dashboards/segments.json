@@ -65,7 +65,7 @@
      },
      "format": "table",
      "rawQuery": true,
-     "rawSql": "select count(distinct security_id) as value from market.security_segment"
+     "rawSql": "select count(distinct security_id) as value from market.security_segment where qualifiers = ''"
     }
    ],
    "options": {

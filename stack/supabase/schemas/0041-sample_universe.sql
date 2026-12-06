@@ -166,6 +166,9 @@ begin
     select ts, m, v from (
       select 'segments.companies' as m, count(distinct security_id)::numeric as v
         from market.security_segment
+       -- A COMPANY WITH A SPLIT, as before 2026-12-06: a company whose only figures are qualified
+       -- (a major customer's revenue, an acquisition's) is not a company with segments.
+       where qualifiers = ''
       union all
       select 'segments.filings_parsed', count(*)
         from market.security_filing where segments_parsed_at is not null

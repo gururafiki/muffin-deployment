@@ -30,6 +30,7 @@ WITH ranked AS (
             dense_rank() OVER (PARTITION BY g.security_id, g.axis, g.metric_code, g.period_type, g.period_ending ORDER BY f.filing_date DESC NULLS LAST, g.accession_number DESC) AS filing_rank
            FROM market.security_segment g
              LEFT JOIN market.security_filing f ON f.security_id = g.security_id AND f.accession_number = g.accession_number
+          WHERE g.qualifiers = ''::text
         )
  SELECT security_id,
     axis,

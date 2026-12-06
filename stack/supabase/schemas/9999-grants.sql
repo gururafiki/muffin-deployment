@@ -45,6 +45,7 @@ grant DELETE, INSERT, SELECT, UPDATE on market.security_segment_current to inges
 grant DELETE, INSERT, SELECT, UPDATE on market.security_segment_detail to ingest_rw;
 grant DELETE, INSERT, SELECT, UPDATE on market.security_segment_geography to ingest_rw;
 grant DELETE, INSERT, SELECT, UPDATE on market.security_segment_latest to ingest_rw;
+grant DELETE, INSERT, SELECT, UPDATE on market.security_segment_other to ingest_rw;
 grant DELETE, INSERT, SELECT, UPDATE on market.security_segment_spine to ingest_rw;
 grant DELETE, INSERT, SELECT, UPDATE on market.security_statement_current to ingest_rw;
 grant DELETE, INSERT, SELECT, UPDATE on market.security_style to ingest_rw;
@@ -188,6 +189,10 @@ grant SELECT on market.security_segment_latest to anon;
 grant SELECT on market.security_segment_latest to authenticated;
 grant SELECT on market.security_segment_latest to metrics_ro;
 grant SELECT on market.security_segment_latest to service_role;
+grant SELECT on market.security_segment_other to anon;
+grant SELECT on market.security_segment_other to authenticated;
+grant SELECT on market.security_segment_other to metrics_ro;
+grant SELECT on market.security_segment_other to service_role;
 grant SELECT on market.security_segment_spine to anon;
 grant SELECT on market.security_segment_spine to authenticated;
 grant SELECT on market.security_segment_spine to metrics_ro;
