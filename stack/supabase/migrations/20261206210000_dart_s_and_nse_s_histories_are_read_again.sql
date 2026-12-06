@@ -1,0 +1,11 @@
+-- DART'S AND NSE'S FILINGS ARE READ AGAIN, so they gain the figures muffin-ingest#237 keeps.
+-- Decided (the user, 2026-12-06), after measuring what raw holds: 11,432 of DART's 18,752 reports
+-- and only 14 of NSE's 6,504 instances, because the edge function read nearly all of India. Re-reading
+-- raw alone would have added almost nothing for India, so both histories are fetched again: each
+-- regulator's monthly floor visit re-reads what raw holds and fetches the rest (DART ~6,900 reports,
+-- ~1.3 GB; NSE ~6,490 instances at 1 s a request). SEC went to 21 in 20261206160000.
+--
+-- MEASURED in the gate over every held DART report: 478,173 rows where 34,378 were stored. Korean
+-- reports state each segment metric for the consolidated group and for the parent alone, on
+-- `ConsolidatedAndSeparateFinancialStatementsAxis`, and both are kept (the user's rule).
+update market.segment_parser set version = 21 where regulator in ('dart', 'nse') and version < 21;
