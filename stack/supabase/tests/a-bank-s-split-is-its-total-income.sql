@@ -13,6 +13,8 @@ begin;
 
 -- THE TEST RUNS THE MIGRATION ITSELF from the state before it, with \i.
 delete from market.segment_note_rule where regulator = 'edinet' and role = 'total_income';
+-- A later migration's total-income row (SEC's bank GrossProfit) references the metric too.
+delete from market.segment_total_concept where metric_code = 'total_income';
 delete from market.metric where code = 'total_income';
 update market.segment_parser set version = 5 where regulator = 'edinet';
 

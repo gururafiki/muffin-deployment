@@ -101,12 +101,15 @@ begin
     raise exception 'the one-shot did not record the 3 it re-queued: %',
       (select reason from market.one_shot where key = 'sec-fallback-totals-2026-11-26');
   end if;
-  if (select count(*) from market.segment_total_concept where regulator = 'sec' and fallback) <> 3
-     or exists (select 1 from market.segment_total_concept where regulator = 'sec' and not fallback)
+  -- REVENUE ONLY: a later migration adds SEC's bank GrossProfit, a total-income fallback.
+  if (select count(*) from market.segment_total_concept
+       where regulator = 'sec' and metric_code = 'revenue' and fallback) <> 3
+     or exists (select 1 from market.segment_total_concept
+                 where regulator = 'sec' and metric_code = 'revenue' and not fallback)
   then
     raise exception 'SEC''s added revenue totals must be exactly three fallbacks: %',
       (select string_agg(concept || '=' || fallback, ', ' order by concept)
-         from market.segment_total_concept where regulator = 'sec');
+         from market.segment_total_concept where regulator = 'sec' and metric_code = 'revenue');
   end if;
   if exists (select 1 from market.segment_total_concept where concept = 'RevenueFromSaleOfGoods') then
     raise exception 'RevenueFromSaleOfGoods is an IFRS component of revenue, measured to demote real splits';
