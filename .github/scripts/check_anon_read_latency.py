@@ -103,6 +103,11 @@ QUERIES = [
     # "More from the filing" (2026-12-06): every figure a filing states that no served split shows.
     # Reads the raw table through a window per security, so it is timed like the split it sits under.
     ("stock business lines, other figures", "security_segment_other?select=axis,kind,member_code,member_label,parent_member,qualifiers,metric_code,period_type,period_ending,value,currency_code,partition_id&security_id=eq.1b68c902-a3dc-4cc9-8574-f431dacfd834&order=period_ending.desc,axis,member_code"),
+    # The segment note's tables as printed (2026-12-07): the newest report's tables not read into
+    # facts. A `distinct on` over `security_filing` per security, then the note's rows. Japan
+    # Tobacco (EDINET) and Orkla (ESEF), the two lanes that write it.
+    ("stock segment note tables", "security_segment_note_table?select=position,heading,rows,kind,outcome,filing_date&security_id=eq.535d57ce-30a2-4d8a-b6e8-6c63cbaa228b&order=position"),
+    ("stock segment note tables, Europe", "security_segment_note_table?select=position,heading,rows,kind,outcome,filing_date&security_id=eq.4997b25f-9c87-4177-ad7c-33c260099a7a&order=position"),
     # The macro probe left on 2026-11-08 with the edge's macro resource (Phase 6b).
     # The Sankey's right half. Six metric codes for one security across every annual period it has —
     # an `in.()` over a table of 3.29M rows, which is a different plan from the single-metric reads
