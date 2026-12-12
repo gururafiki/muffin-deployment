@@ -38,5 +38,9 @@ boot_volume_size_in_gbs = 95
 # raw 48 GB (CNINFO 18, EDINET 15, SEC 5.4), the database 37 GB, http-cache 35 GB of its 40 GB cap.
 # China's no-row re-read (pass 12, ~31 GB of PDF fetches, kept since retention stopped) would pass
 # the 80% disk alert by about 2 GB.
-data_volume_size_in_gbs = 235
+# Grown 235 -> 300 on 2026-12-12 (the user's decision; PAID, about $2.76 a month more), at 65%: raw
+# CNINFO 28 GB, SEC 10 GB. China's history is fetched again (the user, 2026-12-12: ~24,000 PDFs pruned
+# before the keep decision, ~40 GB at 1.65 MB each) while SEC's history passes add ~20-25 GB more;
+# at 235 GB that is ~88%, over the 80% alert, and ~69% at 300 GB.
+data_volume_size_in_gbs = 300
 data_volume_vpus_per_gb = 10
