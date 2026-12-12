@@ -20,6 +20,8 @@ begin
     ('Segmentit yhteensä', 'subtotal'),    -- Kalmar, Terveystalo
     ('Sub Total', 'subtotal'),
     ('Koncernen Segment', 'subtotal'),     -- NCC
+    ('Justerad total', 'subtotal'),        -- EQT, the segments before its adjustments
+    ('Jämförelsestörande poster', 'adjustment'),  -- EQT, items affecting comparability
     ('Skillnad redovisningsprinciper', 'adjustment'),  -- Skanska, inside its split
     ('Unallocated items', 'adjustment'),
     ('Konsernihallinto', 'adjustment')

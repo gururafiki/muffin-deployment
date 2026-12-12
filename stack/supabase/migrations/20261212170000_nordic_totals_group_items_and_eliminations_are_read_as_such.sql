@@ -7,6 +7,10 @@
 --   - group items and eliminations served inside the split: `Koncern- gemensamt` (28 figures in 5
 --     filers), `Koncern- justeringar`, AQ Group's `Koncernintern försäljning, eliminering`,
 --     Skanska's `Skillnad redovisningsprinciper`, `Unallocated`, `Eliminoinnit`.
+--   - EQT sets `Justerad total` (its segments before adjustments) and `Jämförelsestörande poster`
+--     (items affecting comparability) beside a revenue-adjustment column and the IFRS figure: read
+--     as members, nothing reconciled once the revenue adjustment was one (the gate's two lost
+--     splits).
 -- An adjustment is kept as a figure beside the split since muffin-ingest#243, so classing these
 -- moves them from inside the split to beside it, and the segments add up to the total less them.
 --
@@ -34,7 +38,7 @@ declare
   n integer;
 begin
   update market.segment_note_rule
-     set pattern = '(?i)^total (des |de los )?(divisions|secteurs|segments|segmentos|activités)|^total (reporting|reportable|operating) segments?|^sous-?total|^sub ?total|^summa segment|^segmentit yhteensä|^koncernen segment|^(operating )?segments? totals?$'
+     set pattern = '(?i)^total (des |de los )?(divisions|secteurs|segments|segmentos|activités)|^total (reporting|reportable|operating) segments?|^sous-?total|^sub ?total|^summa segment|^segmentit yhteensä|^koncernen segment|^justerad total|^(operating )?segments? totals?$'
    where regulator = 'esef' and rule = 'label' and role = 'subtotal';
   get diagnostics n = row_count;
   if n <> 1 then
@@ -52,7 +56,7 @@ end $$;
 
 insert into market.segment_note_rule (regulator, rule, pattern, role, priority, note)
 values ('esef', 'label',
-        '(?i)\b[ée]limin|^(koncern|konsern|konserni)[\s/–-]*(gemensam|gemen|justering|funktion|poster|kost|intern|eliminering|övrig|hallinto|toimin)|\bkoncern[\s-]*gemen|\bkoncernposter\b|justering|avstämning|^(unallocated|non-?allocated|ofördelade?|ej fördelade|corporate[ &/]+unallocated|others? \(unallocated\))|^skillnad(er)? (i )?redovisningsprincip|^omklassificering\b|^omräkning\b',
+        '(?i)\b[ée]limin|^(koncern|konsern|konserni)[\s/–-]*(gemensam|gemen|justering|funktion|poster|kost|intern|eliminering|övrig|hallinto|toimin)|\bkoncern[\s-]*gemen|\bkoncernposter\b|justering|avstämning|jämförelse[\s-]*störande|^(unallocated|non-?allocated|ofördelade?|ej fördelade|corporate[ &/]+unallocated|others? \(unallocated\))|^skillnad(er)? (i )?redovisningsprincip|^omklassificering\b|^omräkning\b',
         'adjustment', 104,
         'Nordic group items, reconciliations and any elimination (measured 2026-12-12)')
 on conflict (regulator, rule, pattern) do nothing;
