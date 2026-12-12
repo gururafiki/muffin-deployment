@@ -222,6 +222,66 @@ OpenFIGI's `ticker` is the Bloomberg spelling: `BRK/B`, `WALMEX*.MX`, `6.HK` (sh
 (`raw_yahoo_symbol`) asks Yahoo for the ISIN's home listing: backfill the security's
 `symbology_subject` partition rather than editing by hand.
 
+## 8. Is a segment split on the wrong axis, or over its target?
+
+A reader change is gated by counting splits, and a count passes a split filed on the wrong axis
+(GN Store Nord's divisions as regions, 2026-11-28). After any segment re-read, run the signatures
+over the served rows, read-only, with a statement timeout. Each takes minutes on `security_segment`.
+
+```sql
+-- A. A member on a GEOGRAPHY axis and on another kind's axis in one filing and period, that is
+--    neither a place nor a residual: a business name filed as a region. The same names under
+--    分行业 and 分产品, and a company whose reportable segments ARE regions (日本, 欧州), are
+--    normal; places and residuals are taken out with the readers' own vocabulary, translated to
+--    Postgres (`\b` is a backspace there, `\y` the word boundary).
+with regulator(source_code, regulator) as (
+  values ('edinet', 'edinet'), ('xbrl-org', 'esef'), ('cninfo', 'cninfo'),
+         ('sec-segments', 'sec'), ('dart', 'dart'), ('nse', 'nse')),
+rules as (
+  select regulator, regexp_replace(pattern, '\\b', '\\y', 'g') pattern
+    from market.segment_note_rule
+   where (rule = 'member' and role = 'geography')
+      or (rule = 'label' and role in ('adjustment', 'total', 'subtotal'))),
+placed as (
+  select s.source_code, s.security_id, s.accession_number, s.period_ending, s.member_code, a.kind
+    from market.security_segment s
+    left join lateral (select kind from market.segment_axis x where x.axis = s.axis
+                        order by x.priority desc limit 1) a on true
+   where s.partition_id > 0 and s.metric_code = 'revenue' and s.parent_member is null),
+hits as (
+  select source_code, security_id, accession_number, period_ending, member_code
+    from placed group by 1, 2, 3, 4, 5
+   having bool_or(kind = 'geography') and bool_or(kind is distinct from 'geography'))
+select h.source_code, count(distinct (h.security_id, h.accession_number)) filings,
+       count(*) members, (array_agg(distinct h.member_code))[1:8] examples
+  from hits h join regulator g using (source_code)
+ where h.member_code not like 'country:%'
+   and split_part(h.member_code, ':', 2) !~* '^(その他|其他|other|others|all other)'
+   and not exists (select 1 from market.segment_member_class c where c.member_code = h.member_code)
+   and not exists (select 1 from market.segment_member m
+                    where m.member_code = h.member_code and m.kind = 'geography')
+   and not exists (select 1 from rules r where r.regulator = g.regulator
+                    and split_part(h.member_code, ':', 2) ~* r.pattern)
+ group by 1 order by 2 desc;
+-- B. A placed revenue split adding up to more than its own target.
+select source_code, count(*) splits
+  from (select source_code, security_id, accession_number, axis, period_ending, partition_id
+          from market.security_segment
+         where metric_code = 'revenue' and partition_id > 0 and parent_member is null
+           and reconciled_to > 0
+         group by 1, 2, 3, 4, 5, 6
+        having sum(value) > max(reconciled_to) * 1.005) x
+ group by 1 order by 2 desc;
+```
+
+Measured 2026-12-12 (A in 141 s, read-only): before places and residuals were taken out, A
+listed 3,352 EDINET filings, nearly all `その他` and regional reportable segments. After it, EDINET
+18 (`EMEA`, `アセアン`: places the vocabulary lacks), ESEF 17 (`Mine & Forêts`, `Holdings et Divers`:
+read them), SEC 177 (regional segments such as `amt:PropertyAfricaMember`), CNINFO 363 (numbered
+business lines such as `1、物业管理` on a 分地区 axis: a lead for the CNINFO reader). Read the rows
+the query lists before calling any of them a defect, and add a place the vocabulary lacks as a
+`member` rule, not as an exception here.
+
 ## The rule underneath all of this
 
 **Read the whole error, not a truncated one.** `Error getting data for ITGR -> YFR…` reads as an

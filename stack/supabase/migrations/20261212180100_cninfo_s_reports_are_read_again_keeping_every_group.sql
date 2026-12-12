@@ -1,0 +1,19 @@
+-- CNINFO'S REPORTS ARE READ AGAIN, by muffin-ingest#245: a group of a composition table the reader
+-- does not map (`分销售模式`, sales mode) is kept on its own axis `cninfo:<group>`, at partition 0
+-- and reconciled to nothing, instead of being skipped; a label printed twice (`分行业分行业`) is read
+-- once.
+--
+-- MEASURED in the gate over each filer's newest held report (1,758 of 2,177 filers), against the
+-- running reader: no revenue split lost, 5 gained (each a report whose three mandated tables now
+-- place reconciling splits, where a sales-mode group or a doubled label had broken the whole
+-- table's read), 337 figures added in 182 reports (10%), no other fact changed.
+--
+-- THE WHOLE HISTORY IS FETCHED AGAIN (the user, 2026-12-12). 58,744 full reports become due; 16,804
+-- are held whole on disk (27.8 GB) and are re-read from raw. The other ~24,000 were pruned before
+-- the 2026-11-26 keep decision, so each regulator floor visit fetches them again and keeps them
+-- (~40 GB at 1.65 MB each). /mnt/data grows 235 -> 300 GB in the same deploy for it.
+-- `every_cninfo_report_was_read` is a WARN, so the backlog reads as a backlog, not an outage.
+--
+-- APPLIED AFTER THE ROLL, never before it: a bump the running reader saw would re-read every report
+-- with the old rules and stamp it at the new version.
+update market.segment_parser set version = 21 where regulator = 'cninfo' and version < 21;

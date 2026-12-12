@@ -1,0 +1,44 @@
+-- ESEF'S NOTES ARE READ AGAIN, by muffin-ingest#244 with the rule rows of 20261212170000. Raw
+-- holds every report whole, so the re-read fetches nothing. EDINET's bump waits for
+-- muffin-ingest#246 (a table split by a page break read as one), so that its reports are read
+-- once, with both; the reader changes below apply to both regulators.
+--
+-- What changed in the reader:
+--   * A European label's role is judged with its line breaks rejoined (`Elimi- neringer`).
+--   * A member with no figure casts no vote on which way a table is read: E00250's dash in
+--     「不動産賃貸」 outvoted its two segments, and the company was served as its construction column.
+--   * An adjustment named twice (a table printing two years side by side) counts once, the year of
+--     the members beside it, as a member does.
+--   * A European line whose members and adjustments together add up to a tag is matched by it, as
+--     it was while those columns were members (Heineken prints no total column).
+--   * A flow takes a figure over a period, a stock one at a date, before any other figure it
+--     happens to equal (AFRY's 2023 EBIT equalled its contract assets at 2022-12-31).
+--   * A piece of a footnote is no heading: a footnote's amounts sit in elements of their own, and
+--     Daiwa House's 「、のれんの償却額等」 and Taisei's 「には、…△4,053百万円、のれんの償却額」 read as
+--     goodwill headings and skipped the current year's business table (two of the reports the
+--     tagged-split check disputes).
+--   * A line matched only by a coincidence of value takes its table's period. Any untagged fact
+--     is an anchor: E00130's FY2023 capex equals its raw materials at 2023-03-31 and its FY2022
+--     non-operating expenses, and its FY2022 depreciation its FY2023 rents. A table states one
+--     period, named by the lines its own metric's tag matches; the others keep their value.
+--   * A heading never opens with a particle carrying a sentence on (E31640's 「には、のれんの償却額」
+--     skipped its FY2026 table).
+--   * A line reconciling on its own figures is served before one reconciling through its
+--     adjustments (Mondi's external revenue before its gross segment revenue).
+--   * The rule rows of 20261212170000: Nordic totals, subtotals, group items and eliminations,
+--     EQT's adjusted total and comparability items; an elimination column never skipped; capex
+--     without intangibles read as capex (EDINET).
+--
+-- MEASURED in the gate over every held report, against the running reader:
+--   ESEF, 3,697 reports: 7 revenue splits gained, 0 lost (EQT's two restored by its rules).
+--     125 facts moved to the geography axis (regions read as segments before), 14 re-dated (flows
+--     stored at instants), and nine reports serve their external revenue where the gross line,
+--     reconciling only through its elimination, was served before (or would have been).
+--   EDINET (for the later bump), 25,991 reports: 1 split gained, 2 lost (E31977's partial split
+--     of a page-split table's right half, placed against an "other sales" subtotal tag, withdrawn);
+--     11,514 facts moved year, the filer's other reports backing the new date 4,907 times and the
+--     old one 33 (small rounded values recurring across years).
+--
+-- APPLIED AFTER THE ROLL, never before it: a bump the running reader saw would re-read every report
+-- with the old rules and stamp it at the new version.
+update market.segment_parser set version = 8 where regulator = 'esef' and version < 8;
