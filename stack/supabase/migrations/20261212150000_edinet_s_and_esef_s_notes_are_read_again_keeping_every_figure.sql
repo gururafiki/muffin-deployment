@@ -1,0 +1,30 @@
+-- EDINET'S AND ESEF'S NOTES ARE READ AGAIN, by muffin-ingest#243. Raw holds every report whole, so
+-- the re-read fetches nothing.
+--
+-- What changed in the reader:
+--   * A Japanese table whose own header names 報告セグメント is no geography table (Japan Tobacco's
+--     FY2025 split was refused under a cluster definition read as a region heading); a product
+--     heading and a skip keep their tables.
+--   * A revenue or total-income split of a total of zero or less is kept unplaced (Quilter's
+--     FY2022 split of a negative revenue failed market-verify on 2026-12-10).
+--   * A line's printed total names its figure before the members' sum does, so a year is no longer
+--     taken from an unrelated tag near the sum; not in a line of side-by-side periods.
+--   * Every adjustment column (調整額, 消去, `Eliminations`) and every line whose metric is known but
+--     that matched nothing is kept as an unplaced figure (the user, 2026-12-12).
+--   * A spanned cell prints once in the table kept as printed.
+--
+-- MEASURED in the gate over every held report (29,688: 25,991 EDINET, 3,697 ESEF), against the
+-- running reader:
+--   * EDINET 17,701 reports changed and 8 gained a split; ESEF 230 changed and 1 lost (Quilter's,
+--     whose table stays stored and shown as printed);
+--   * 199,169 figures added: 2,266 newly placed in 182 reports, 197,601 kept unplaced (132,957 of
+--     them 調整額 columns);
+--   * 26 figures removed, all explained: 17 flows that had been dated as instants, Quilter's 3,
+--     and Kansai Paint's 6 FY2026 profit figures that had been filed as FY2025;
+--   * 148 figures change year; the same filer's other reports corroborate the new date 165 times
+--     and the old one 4 times, all 4 the running reader's own repeated error.
+--
+-- APPLIED AFTER THE ROLL, never before it: a bump the running reader saw would re-read every report
+-- with the old rules and stamp it at the new version.
+update market.segment_parser set version = 8 where regulator = 'edinet' and version < 8;
+update market.segment_parser set version = 7 where regulator = 'esef' and version < 7;
