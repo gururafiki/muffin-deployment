@@ -30,6 +30,11 @@ begin
       raise exception 'the esef label % must read as %', label, role_wanted;
     end if;
   end loop;
+  if not exists (select 1 from market.segment_note_rule
+                  where regulator = 'edinet' and rule = 'label' and role = 'capital_expenditure'
+                    and '有形固定資産の増加額' ~ pattern) then
+    raise exception 'E05045''s 有形固定資産の増加額 must read as capital expenditure';
+  end if;
   -- A place naming the group is a member, never a group item.
   if exists (select 1 from market.segment_note_rule
               where regulator = 'esef' and rule = 'label' and role in ('total', 'subtotal', 'adjustment')

@@ -17,6 +17,15 @@
 -- naming the group (`Sverige (koncernens hemland)`), a suspended compound (`Övriga Nord- och
 -- Sydamerika`) and a residual (`Other countries and unallocated`).
 --
+-- Two more, measured the same day:
+--   - an ELIMINATION COLUMN IS NEVER SKIPPED. The skip rule for intersegment revenue rows took
+--     `Inter-segment eliminations` and dropped its figures; it now passes over any label naming
+--     an elimination, anchored at the start so `Éliminations intra-groupe` is not matched by its
+--     second word;
+--   - CAPEX WITHOUT INTANGIBLES IS CAPEX (EDINET). E05045 prints 「有形固定資産の増加額」, which
+--     missed the capex rule and fell to the bare 有形固定資産 rule: a year's spending stored as
+--     long-lived assets.
+--
 -- `\b` here is Python's word boundary: the lane matches with Python, and Postgres would read it as
 -- a backspace.
 
@@ -47,3 +56,25 @@ values ('esef', 'label',
         'adjustment', 104,
         'Nordic group items, reconciliations and any elimination (measured 2026-12-12)')
 on conflict (regulator, rule, pattern) do nothing;
+
+do $$
+declare
+  n integer;
+begin
+  update market.segment_note_rule
+     set pattern = '(?i)^(?!.*\b[ée]limin).*?(?:^(ventes|chiffre d.affaires|revenus?|ingresos|ventas|intäkter|ricavi|omsætning|omsättning) (internes?|intra|inter|interna|interni|intersegment|entre)|^(internal|intersegment|inter-segment|interne|interna|interni|interna intäkter) |intragroupe|intra-groupe|entre segments|entre secteurs|mellan segment|(transactions with|from) other segments|inter-?segment (revenue|sales))'
+   where regulator = 'esef' and rule = 'label' and role = 'skip';
+  get diagnostics n = row_count;
+  if n <> 1 then
+    raise exception 'esef has % skip label rows, not one', n;
+  end if;
+
+  update market.segment_note_rule
+     set pattern = '有形固定資産((及び|および)無形固定資産)?の増加額|^資本的支出$'
+   where regulator = 'edinet' and rule = 'label' and role = 'capital_expenditure'
+     and pattern = '有形固定資産(及び|および)無形固定資産の増加額|^資本的支出$';
+  get diagnostics n = row_count;
+  if n <> 1 then
+    raise exception 'edinet has % capex label rows of the expected pattern, not one', n;
+  end if;
+end $$;
