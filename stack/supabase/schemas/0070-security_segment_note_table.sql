@@ -30,5 +30,4 @@ WITH newest AS (
     t.outcome,
     t.scale
    FROM newest n
-     JOIN market.segment_note_table t ON t.accession_number = n.accession_number
-  WHERE t.outcome <> 'read'::text;
+     JOIN market.segment_note_table t ON t.accession_number = n.accession_number;

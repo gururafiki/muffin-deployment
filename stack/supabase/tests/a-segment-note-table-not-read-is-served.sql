@@ -1,5 +1,6 @@
--- The stock page shows, as printed, the newest report's segment-note tables that were not read
--- into facts (the user, 2026-12-07): never a read table, never an older report's.
+-- The stock page shows, as printed, every table of the newest report's segment note (the user,
+-- 2026-12-07; read tables too since 2026-12-12, so a read table's other rows are on a page),
+-- never an older report's.
 begin;
 
 insert into market.data_source (code, name) values ('test-note', 'test') on conflict do nothing;
@@ -24,8 +25,8 @@ begin
   select string_agg(accession_number || ':' || position || ':' || outcome, ',' order by position) into got
     from market.security_segment_note_table
    where security_id = '00000000-0000-0000-0000-00000000ab01';
-  if got is distinct from 'NEW-1:1:skipped_kind,NEW-1:2:no_unit' then
-    raise exception 'the page must show the newest report''s tables not read, got %', got;
+  if got is distinct from 'NEW-1:0:read,NEW-1:1:skipped_kind,NEW-1:2:no_unit' then
+    raise exception 'the page must show every table of the newest report''s note, got %', got;
   end if;
   if (select rows->1->>1 from market.security_segment_note_table
        where security_id = '00000000-0000-0000-0000-00000000ab01' and position = 1) is distinct from '3' then
