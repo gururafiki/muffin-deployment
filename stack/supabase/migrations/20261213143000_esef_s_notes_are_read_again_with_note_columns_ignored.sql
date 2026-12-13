@@ -1,0 +1,19 @@
+-- ESEF'S NOTES ARE READ AGAIN, by muffin-ingest#252.
+--
+-- A NOTES COLUMN CASTS NO VOTE ON A TABLE'S NUMBER CONVENTION. Aker Solutions' FY2022 segment
+-- table prints `10, 11` under `Notes`; read as `10,11` it was a strong vote for the comma decimal
+-- and outweighed every `14,808` in the table, so each figure came out a thousandfold small (Subsea
+-- operating income 1.71 bn NOK read as 1,710, the split unplaced). Cells under a note header now
+-- cast no vote and are left as printed.
+--
+-- MEASURED in the gate over all 3,697 held ESEF reports against the running reader (#250): one
+-- report changes, Aker FY2022, corrected; no report changes status. A first version, refusing any
+-- cell with a space after its mark, broke two Swedish reports (a converted page prints `111, 0`)
+-- and was not shipped.
+--
+-- ESEF had just been bumped to 9 (20261213130000) and its re-read had barely begun, so this costs
+-- little more than that one.
+--
+-- APPLIED AFTER THE ROLL, never before it: a bump the running reader saw would re-read every report
+-- with the old rules and stamp it at the new version.
+update market.segment_parser set version = 10 where regulator = 'esef' and version < 10;
