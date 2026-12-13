@@ -157,3 +157,10 @@ export const edinetDownload = () =>
  * muffin-ingest's Europe segment lane. Listed for `http-cache-covers-every-provider`, as EDINET is.
  */
 export const xbrlOrg = () => origin('XBRL_ORG_BASE_URL', 'https://filings.xbrl.org')
+
+/**
+ * `doc.twse.com.tw` — MOPS's document service: each Taiwanese company's report list and its annual
+ * reports; muffin-ingest's Taiwan segment lane. Listed for `http-cache-covers-every-provider`, as
+ * EDINET is.
+ */
+export const mops = () => origin('MOPS_BASE_URL', 'https://doc.twse.com.tw')
