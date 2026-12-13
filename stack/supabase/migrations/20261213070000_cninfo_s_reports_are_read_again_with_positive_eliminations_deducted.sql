@@ -1,0 +1,25 @@
+-- CNINFO'S REPORTS ARE READ AGAIN, by muffin-ingest#248: an elimination printed positive (no
+-- `减：`) between the gross figure and the net total is stored negative, but only where the table's
+-- own arithmetic says so.
+--   * The rows since the last stated total, less the eliminations among them, equal this total:
+--     城市传媒 (600229) FY2018's products sum to its 小计, and 小计 − `内部抵消数` = 合计.
+--   * Or only eliminations follow a gross stated total that restates the rows above it, and the
+--     gross total less them equals this one. The gross total is then no stated total: 中青旅
+--     (600138) FY2006's gross region `合计` had been the page's target, which left its industry
+--     split, summing exactly to the net `总计`, unplaced.
+-- A figure printed as an addition cannot satisfy both sums, and a printed minus sign is never
+-- flipped.
+--
+-- MEASURED in the gate over each filer's newest held report (1,751), plus 91 target reports,
+-- against the running reader (#247, 2026-12-13):
+--   newest set: no split lost, 11 gained (凤凰光学 FY2010, 城市传媒 FY2018, 600535, 600602,
+--     600626, 600150, 600062 among them), 1 elimination only changing sign.
+--   targets: no split lost, 6 gained, 3 eliminations only changing sign.
+--
+-- Parser 22 (20261213060000) has been live since 06:10 the same morning, and the CNINFO floor has
+-- not run at it yet (07:35), so almost every report is read once, at 23. Every PDF a re-read
+-- fetches is kept, so the bump fetches nothing again.
+--
+-- APPLIED AFTER THE ROLL, never before it: a bump the running reader saw would re-read every report
+-- with the old rules and stamp it at the new version.
+update market.segment_parser set version = 23 where regulator = 'cninfo' and version < 23;
