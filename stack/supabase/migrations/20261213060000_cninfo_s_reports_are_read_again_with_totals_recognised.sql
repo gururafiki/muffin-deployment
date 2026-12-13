@@ -1,0 +1,28 @@
+-- CNINFO'S REPORTS ARE READ AGAIN, by muffin-ingest#247.
+--   * A total is recognised in every spelling the filer gives it. `合计：` with a colon was read as
+--     a member: 伟思医疗 (688626) served a fifth product, and its split summed to twice its revenue.
+--     The same holds for `合并`, `合计数`, `合并数`, `合计额` and `抵消后`, and for the company's
+--     revenue alone (`营业收入`, `营业总收入`), which 北京华联 (000882) FY2020 lists as its only
+--     product and region.
+--   * A table of the last three years (`近三年…`) ends the one above it. 中国建筑 (601668) FY2025
+--     had its business lines served a second time as regions.
+--   * A note marker beside a name (`注`, `注1`) is never part of the name, and a short note under a
+--     table ends the table.
+--
+-- MEASURED in the gate over each filer's newest held report (1,751), plus 91 reports showing these
+-- shapes, against the running reader (2026-12-13):
+--   newest set: 1,744 unchanged, no value changed. 6 totals withdrawn as one-member splits, 1
+--     single-industry split gained, and 600229 FY2018's split withdrawn: it carried `小计` as a
+--     member beside its own parts, and the members do not reconcile to the net total because the
+--     filing prints its elimination as a positive number. Its rows stay at partition 0.
+--   targets: 中国建筑 FY2023-25 serve 境内/境外 alone on 分地区; ~20 totals withdrawn; note
+--     suffixes gone; 5 splits gained. One stored value changes: 600223 FY2005 prints an
+--     elimination in each half of a combined industry/product table, and both halves read onto
+--     分行业, so the two (2,136.7 m each) are one member carrying their sum, at partition 0.
+--
+-- Every PDF a re-read fetches is kept (20261212180100), so this bump costs a re-read and no fetch
+-- for the reports already visited at version 21.
+--
+-- APPLIED AFTER THE ROLL, never before it: a bump the running reader saw would re-read every report
+-- with the old rules and stamp it at the new version.
+update market.segment_parser set version = 22 where regulator = 'cninfo' and version < 22;
