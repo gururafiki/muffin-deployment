@@ -1,0 +1,19 @@
+-- CNINFO'S REPORTS ARE READ AGAIN, by muffin-ingest#249.
+--   * `抵销后小计` and `抵消后合计` are net totals. Read as a group's own row, `抵销后` was a
+--     member beside the parts it nets: 航民股份 (600987) FY2009-14's industry splits were served
+--     at more than twice the revenue.
+--   * In the older forms, a table stating no total may claim more than a total stated net of an
+--     elimination only as the gross figure that total was netted from. Without this, 金健米业
+--     (600127) FY2006's `10%以上` product list became the target once its gross `合计` was no
+--     longer stated, and was served as the whole company.
+--
+-- MEASURED in the gate over each filer's newest held report (1,751), plus 91 target reports,
+-- against the running reader (#248, 2026-12-13): newest set 1,751 of 1,751 unchanged; targets 5
+-- splits gained and 4 withdrawn, none of them correct (two served `抵消后` as a member, one
+-- reconciles to no stated total, one lists a business beside its own products).
+--
+-- The CNINFO floor's 07:35 runs were still queued when this was applied, so they read at 24.
+--
+-- APPLIED AFTER THE ROLL, never before it: a bump the running reader saw would re-read every report
+-- with the old rules and stamp it at the new version.
+update market.segment_parser set version = 24 where regulator = 'cninfo' and version < 24;
