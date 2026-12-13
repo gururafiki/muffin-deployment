@@ -46,6 +46,35 @@ echo "  fundamentals:  $(cnt 'security_fundamentals_current?select=security_id')
 Reference figures, 2026-08-13: 12,348 equities — fundamentals 92%, sector 89%, market cap 66%,
 industry 61%, statements ~12.5%.
 
+
+## Segment yield: which large companies have no business split
+
+The Phase 6c measure, recorded on 2026-12-13 so readings compare (the earlier ones used a query
+nobody kept). Run it on the node, read-only, as `supabase_admin` (about a minute).
+
+```sql
+set statement_timeout = '300s';
+set default_transaction_read_only = on;
+with large as (
+  select s.security_id, coalesce(s.provider_country_iso2, s.country_iso2) country, c.market_cap_usd cap
+    from market.security s
+    join market.security_market_cap_usd c using (security_id)
+   where s.security_type_code = 'equity' and c.market_cap_usd > 2e9),
+missing as (
+  select * from large l
+   where not exists (select 1 from market.security_segment g
+                      where g.security_id = l.security_id and g.metric_code = 'revenue'
+                        and g.partition_id > 0 and g.parent_member is null
+                        and g.period_ending >= date '2023-01-01'))
+select (select count(*) from large) large, count(*) no_split, round(sum(cap) / 1e12, 2) cap_tn
+  from missing;
+-- By country: the same `missing`, then `group by country order by count(*) desc`.
+```
+
+2026-12-13: **2,105 of 5,891** large equities ($31.56 T) had no split. The largest gaps: India 183,
+the US 170, China 167 ($4.61 T), Taiwan 156, Australia 109, Canada 107, Germany 98 and Switzerland
+94. The last two are not indexed by filings.xbrl.org.
+
 ## Two traps when reading coverage
 
 **1. `security_statement_current` returns ROWS, not securities** — about twelve per security
