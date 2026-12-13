@@ -1,0 +1,28 @@
+-- EDINET'S NOTES ARE READ AGAIN, by muffin-ingest#244 and #246, with the rule rows of
+-- 20261212170000. ESEF was bumped by 20261212180000. EDINET waited for #246 so that each of its
+-- reports is read once, with both changes. Raw holds every archive whole, so the re-read fetches
+-- nothing.
+--
+-- What #244 changed is listed in 20261212180000's header (table period, footnote pieces, a line
+-- reconciling on its own figures first, the rule rows). #246 adds:
+--   * A table that a page break splits over two HTML tables is read as one. Two halves are joined
+--     only when a unit line or nothing lies between them, both carry a header, their deepest named
+--     header rows share no name, and their rows align. A unit stated between the halves (E04873)
+--     or in a header row of its own (E03134) is kept with the joined table.
+--   * Two full tables are not halves: Kubota prints a blank 売上高 row under its segment names in
+--     each year's table, and the names are read from the deepest header row that names anything.
+--
+-- MEASURED in the gate over all 25,991 held reports (2026-12-12/13):
+--   #244 against the running reader: 1 revenue split gained, 2 lost (E31977's partial split of a
+--     page-split table's right half, placed against an "other sales" subtotal, withdrawn).
+--     11,514 facts moved year: the filer's other reports back the new date 4,907 times and the
+--     old one 33 (small rounded values recurring across years).
+--   #246 against #244: 86 revenue splits gained, 0 lost. 180 facts in 20 reports leave, all the
+--     consolidated column 連結財務諸表計上額(注) (two spellings and a misspelling) once stored as a
+--     segment. 30 facts move year with neither date backed by the filer's other reports; they are
+--     in E02682, E03530 and E05504, where the old reader read one of two adjacent tables, and the
+--     new dates agree with the neighbouring reports' own figures.
+--
+-- APPLIED AFTER THE ROLL, never before it: a bump the running reader saw would re-read every report
+-- with the old rules and stamp it at the new version. #246 rolled at 2026-12-13 02:53 UTC.
+update market.segment_parser set version = 9 where regulator = 'edinet' and version < 9;
