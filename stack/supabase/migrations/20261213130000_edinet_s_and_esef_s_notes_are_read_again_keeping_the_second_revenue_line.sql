@@ -1,0 +1,33 @@
+-- EDINET'S AND ESEF'S NOTES ARE READ AGAIN, by muffin-ingest#250 (rolled 2026-12-13 12:44 UTC).
+--
+-- A SEGMENT'S SECOND REVENUE LINE IS KEPT (the user's decision of 2026-12-13, "Separate metric").
+-- A note table that prints revenue twice per segment — Toyota's 計 under its external and
+-- intersegment rows, Mondi's and Aena's segment revenue before the intersegment elimination —
+-- used to serve one line and drop the other. The other is now stored as
+-- `revenue_including_intersegment` (20261213113000) at partition 0, beside the served split, and
+-- only when it IS that split with each segment's sales to the others added: the same members, none
+-- smaller, one larger, or, for Toyota's rows, the two lines above it added to the unit.
+--
+-- The same reader fixes two defects the gate found:
+--   * A second line follows its table's revenue through "the first table to state a split keeps
+--     it": Seven & i's segments by location, read on the business axis after its business
+--     segments, had their 日本, 北米 and 消去 totals set beside the business lines.
+--   * A list of note numbers is no figure. Aker Solutions prints `10.11.12.17` in its segment
+--     table; its `.17` read the table in the point convention, and every figure under 1,000 came
+--     out a thousandfold too large: Life Cycle's operating income was served as 931 billion NOK,
+--     for 931 million. Several marks of one kind are a figure only as thousands groups of three.
+--
+-- MEASURED in the gate over every held report against the running reader (EDINET #246, ESEF as
+-- running): EDINET 25,991 reports, 14,232 gain the metric (128,046 facts), no served fact
+-- changes; ESEF 3,697 reports, 226 gain it (1,959 facts), and the only served facts that change
+-- are Aker Solutions' FY2023-FY2025 revenue and operating income, each a correction. No report
+-- changes status. In 23,540 of 27,572 EDINET (axis, period) groups the second line totals the
+-- served split exactly; the rest carry an adjustment or total column beside the segments.
+--
+-- EDINET had read 1,496 of its ~26,000 filings at version 9 and ESEF all 3,923 at 8 when this was
+-- written, so both re-reads are mostly the same work as before.
+--
+-- APPLIED AFTER THE ROLL, never before it: a bump the running reader saw would re-read every report
+-- with the old rules and stamp it at the new version.
+update market.segment_parser set version = 10 where regulator = 'edinet' and version < 10;
+update market.segment_parser set version = 9 where regulator = 'esef' and version < 9;
