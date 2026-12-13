@@ -237,11 +237,15 @@ jobs:
           #     company as asked, so every count it reported read healthy. The Dagster news lane
           #     visits a seventh of the companies a day with the company rotation: 1,284 article
           #     links were published in the last 3 days on 2026-11-22, the lane's first scheduled
-          #     day. A lane that stops falls to 0 here within three days. Links, not articles: the
-          #     view the stock page reads is one row per (article, company).
+          #     day. A lane that stops falls to 0 here within three days.
+          #     ARTICLES, NOT LINKS, SINCE 2026-12-13: counting the serving view joins every article
+          #     to its companies and their symbols, 21,701 buffers to count 3,328 links, and as
+          #     anon (3 s) it timed out (`57014`) while the node was loaded: 2.5 s cold when
+          #     measured. The articles' own index answers the same question in 1,397 buffers
+          #     (4 ms warm); 1,941 articles in three days against the floor of 100.
           news_since=$(date -u -d '3 days ago' +%Y-%m-%dT%H:%M:%SZ)
-          check_min "news links published in the last 3 days" \
-            "$(count "security_news?select=url&published_at=gte.$news_since")" 100
+          check_min "news articles published in the last 3 days" \
+            "$(count "news_article?select=url&published_at=gte.$news_since")" 100
 
           # 7b (a backlog must be satisfiable) left with `pending_industry` on 2026-10-24 (Phase 4
           #     step 10); tests/backlogs-are-satisfiable.sql went with it. The rule it carried is in
