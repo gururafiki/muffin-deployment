@@ -338,17 +338,20 @@ a price return there is meaningless rather than missing, so the UI shows no numb
 
 ### The `market` schema (market data for muffin-ui)
 
-`market.performance` holds every market figure the app renders, one row per
+`market.performance` serves every return the app renders, one row per
 `(scope, scope_id, period)` — `scope` is `sector` / `country` / `instrument` / `group`, so new
-data types add ROWS, not tables. Each row carries `as_of` + `stale_after`.
+data types add ROWS, not tables. Since 2026-09-12 it is a VIEW over `security_return` and
+`index_return`, which the Dagster price lanes write.
 
-The app **reads it directly over PostgREST** (`supabase.schema('market')`) — there is no API
-server in the path, which is why reads are fast and work before sign-in. Writes come only from
-the **`market-refresh` edge function** (`stack/supabase/functions/market-refresh/`), which
-fetches `openbb-api` and upserts. Requires `market` in `PGRST_DB_SCHEMAS` on **both**
-`supabase-rest` and `supabase-studio`.
+The app **reads the schema directly over PostgREST** (`supabase.schema('market')`) — there is no
+API server in the path, which is why reads are fast and work before sign-in. **Writes come from
+the Dagster lanes in `muffin-ingest`** (prices, the universe, company data, the SEC family,
+segments, news, earnings and macro), and from the few resources still on the **`market-refresh`
+edge function** (`stack/supabase/functions/market-refresh/`). Requires `market` in
+`PGRST_DB_SCHEMAS` on **both** `supabase-rest` and `supabase-studio`.
 
-Freshness is **stale-while-revalidate**: a reader always gets what is in the table and never
+For the edge function's resources, freshness is **stale-while-revalidate**: a reader always gets
+what is in the table and never
 waits on OpenBB; a stale row triggers a background refresh. Because the anon key is public,
 `market.begin_refresh()` is an atomic claim that returns false if a refresh is in flight, if
 one succeeded within the TTL, or if the last attempt failed and is still cooling off — so
@@ -363,6 +366,37 @@ force a reset, delete that scheme/lens's rows first.
 
 `market.countries.etf_symbol` is the single-country ETF used as each country's equity-market
 proxy; the refresh reads it from the table, so a corrected proxy takes effect with no redeploy.
+
+
+### Segments: the regulator control tables
+
+Six regulators' filings are read into `market.security_segment` by `muffin-ingest`: SEC, DART,
+NSE, CNINFO, EDINET and ESEF (filings.xbrl.org). What each lane reads, and how a document's figures
+become a split, is decided by these rows. The control rows are changed by migration. The lanes
+write the filings and splits (`security_filing`, `security_segment`, `segment_note_table`) and
+`security_filer`. Only `filing_form`, `segment_total_concept` and `segment_note_rule` have DML
+revoked from `ingest_rw` so far; the rest still carry the schema's default grant (measured
+2026-12-13).
+
+| Table | Holds |
+|---|---|
+| `disclosure_source` | One row per regulator. `enabled` defaults to false: a regulator with no lane advertises no work. `mops` (Taiwan) is disabled. |
+| `disclosure_coverage` | The countries a regulator serves. SEC has none by design: holding a registration is the capability, so `security_disclosure` reads a company as `held`, `resolvable` or `none`. |
+| `security_filer` | A company's filer id at each regulator, written by the registries; `via` is `registry` or `issuer_sibling` (a listing that takes its sibling's filer). |
+| `filing_form` | Each regulator's form codes, with `is_annual` and `carries_segments`; the queues read it. |
+| `segment_parser` | The reader's version per regulator. Raising it makes every held filing of that regulator due again. |
+| `segment_axis` | Each axis string's kind (business, product, geography). An axis with no row is not served. |
+| `segment_member`, `segment_member_class` | Published members resolved (countries derived from `market.countries`), and members that are subtotals or residuals. |
+| `segment_concept`, `segment_alias` | Concepts comparable across issuers, and the curated mapping of members onto them. |
+| `xbrl_concept`, `segment_total_concept` | Which XBRL concept is which metric; and per regulator, the total concepts a split may fall back on. |
+| `segment_note_rule` | The note readers' vocabulary (EDINET, ESEF, China's note): headings, line labels, places and concepts, read at run time. |
+| `segment_note_table` | Every table of a segment note, stored as printed beside the figures. |
+
+**A change that alters what a reader produces** (a `segment_note_rule` row, an axis, a concept) is
+gated over the documents raw already holds, shipped by migration with the regulator's
+`segment_parser` bump, and **applied after the reader's image has rolled**: a bump the running
+reader sees stamps old reads with the new version. The sequence is in
+`.agents/skills/dagster-pipeline-local-test` (gates) and `muffin-deploy`.
 
 ### RLS on the `market` schema (`09-market-rls.sql`)
 
