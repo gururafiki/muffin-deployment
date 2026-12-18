@@ -24,11 +24,23 @@ begin
   -- The axis is chosen per METRIC because a filer may disclose revenue on one and profit on
   -- another. Most mapped members wins, then the axis's declared priority, then the name so the
   -- choice is deterministic.
-  with latest as (
+  with mapped as (
+    -- ONLY AN AXIS HOLDING A MAPPED MEMBER CAN BE CHOSEN (`mapped_members > 0` below), SO ONLY
+    -- THOSE AXES ARE READ. Measured 2026-12-18: of 24,461 (security, axis, metric) groups, 219
+    -- held a mapped member. Reading the other 24,242, in `latest` and in `candidate`, was 72 s of a
+    -- 73 s statement, against `ingest_rw`'s 120 s timeout, and it grew with every regulator's
+    -- drain. The answer is the same: a group with no mapped member was filtered out anyway.
+    select distinct c.security_id, c.axis
+    from market.security_segment_spine c
+    join market.segment_concept sc on sc.code = c.concept_code
+    where sc.node_id is not null and c.kind in ('product', 'business')
+  ),
+  latest as (
     -- ONE AGGREGATE, NOT A CORRELATED SUBQUERY PER ROW. Same answer, 191,098 fewer scans.
-    select security_id, axis, metric_code, max(period_ending) as pe
-    from market.security_segment
-    where partition_id = 1 and period_type = 'annual'
+    select g.security_id, g.axis, g.metric_code, max(g.period_ending) as pe
+    from mapped m
+    join market.security_segment g on g.security_id = m.security_id and g.axis = m.axis
+    where g.partition_id = 1 and g.period_type = 'annual'
     group by 1, 2, 3
   ),
   candidate as (
@@ -36,10 +48,11 @@ begin
       c.security_id, c.axis, g.metric_code,
       count(*) filter (where sc.node_id is not null) as mapped_members,
       max(a.priority) as axis_priority
-    from market.security_segment g
+    from mapped m
     -- THE SPINE, NOT THE VIEW. Whole-table access is what migration 158 materialised it for.
-    join market.security_segment_spine c
-      on c.security_id = g.security_id and c.axis = g.axis and c.member_code = g.member_code
+    join market.security_segment_spine c on c.security_id = m.security_id and c.axis = m.axis
+    join market.security_segment g
+      on g.security_id = c.security_id and g.axis = c.axis and g.member_code = c.member_code
     join market.segment_axis a on a.axis = g.axis
     left join market.segment_concept sc on sc.code = c.concept_code
     where g.partition_id = 1 and g.period_type = 'annual'
