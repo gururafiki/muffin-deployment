@@ -23,6 +23,13 @@ Done this way four times on 2026-10-17 (muffin-deployment#437, #439, #440, #441)
 - **`create or replace` keeps the grants only while the columns stay the same or are appended.** A
   function keeps its ACL always (so a grant in a re-run can only add). A view whose columns change
   must be dropped, which loses its ACL: re-issue the grants from `relacl`, never from a list.
+- **A table a lane writes needs a row in `market.worker_writes()` and its grant, in the same
+  migration.** The ingest worker is denied by default since 2026-12-19: `market` grants `ingest_rw`
+  no write on a new table. Redefine the function from its current file
+  (`schemas/<nnnn>-worker_writes.sql`) with the table added, then `grant insert, update, delete on
+  market.<table> to ingest_rw`. A control table the lanes only read gets no row.
+  `the-worker-writes-only-the-tables-its-lanes-write.sql` fails on a writable table missing from
+  the list, and on a listed one the worker cannot write.
 - **A data repair runs once:** post-baseline migrations are applied by version. Re-queue work
   explicitly (for example, delete the affected `ttm_derivation` rows) rather than relying on a
   backlog view to notice.
