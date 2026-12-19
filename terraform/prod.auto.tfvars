@@ -42,5 +42,9 @@ boot_volume_size_in_gbs = 95
 # CNINFO 28 GB, SEC 10 GB. China's history is fetched again (the user, 2026-12-12: ~24,000 PDFs pruned
 # before the keep decision, ~40 GB at 1.65 MB each) while SEC's history passes add ~20-25 GB more;
 # at 235 GB that is ~88%, over the 80% alert, and ~69% at 300 GB.
-data_volume_size_in_gbs = 300
+# Grown 300 -> 340 on 2026-12-19 (the user's decision; PAID, about $1.70 a month more), at 73%: raw
+# CNINFO 80 GB, EDINET 18 GB. Taiwan's MOPS drain fetches FY2013 onward for 529 companies, ~24.7 GB
+# (measured on 30 random companies, 46.6 MB each), of which ~10 GB are scanned reports kept whole for
+# a future OCR reader. At 300 GB that passes the 80% alert; at 340 it ends near 68%.
+data_volume_size_in_gbs = 340
 data_volume_vpus_per_gb = 10
