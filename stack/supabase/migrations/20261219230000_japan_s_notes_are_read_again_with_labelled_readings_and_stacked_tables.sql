@@ -1,0 +1,22 @@
+-- Japan's segment notes are read again: a labelled line decides which way a table is read, and a
+-- table cut above its figures is one table (2026-12-19).
+--
+-- WHY. Four filers in the tagged-split check's disputes served a product breakdown as the
+-- company's business split (E04329, E01652, E31216, E00434). Their products run down the rows
+-- inside the segment columns, and the reading naming the most members won whenever a segment
+-- column equalled a tagged figure; the segments' own 「外部顧客への売上高」 row, labelled as
+-- revenue, adds them up to the company's revenue. J-Oil Mills (E00434) also prints its unit row,
+-- header and body as three HTML tables, so the body had no column names. muffin-ingest#267.
+--
+-- MEASURED in two gates over every held EDINET report (28,712), each against the one before:
+--   - the labelled reading: splits gained 0, lost 0; reports with a key holding two values 6 -> 6;
+--     225 figures leave the business axis in 13 reports, every one a product row the old reading
+--     served as the split;
+--   - the stacked tables: gained 0, lost 0; 51 product figures leave in 5 reports (E00434).
+-- Those product rows stay stored and shown as printed, in market.segment_note_table, as every note
+-- table is since 2026-12-07; no line of the table says which axis they belong to.
+--
+-- APPLIED AFTER THE ROLL of muffin-ingest#267, so the re-read uses its reader. Every EDINET report
+-- is read again from the archives raw holds; no provider request.
+
+update market.segment_parser set version = 13 where regulator = 'edinet' and version < 13;
