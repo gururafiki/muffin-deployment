@@ -41,7 +41,11 @@ insert into market.segment_note_rule (regulator, rule, pattern, role, priority, 
   ('esef', 'bank_concept', '^RevenueAndOperatingIncome$', 'total_income', 99,
    'A bank''s total income, in a bank''s report only: SCA and De''Longhi tag their revenue with it'),
   ('esef', 'bank_signal', '^(InterestRevenueExpense|FeeAndCommissionIncomeExpense)$', 'total_income', 99,
-   'Net interest or net fee income tagged undimensioned: the report is a bank''s (measured 2026-12-20)')
+   'Net interest or net fee income tagged undimensioned: the report is a bank''s (measured 2026-12-20)'),
+  ('esef', 'heading', '(?i)produktgrupp|produktkategori|tuoteryhm', 'product', 35,
+   'A Nordic product-group heading: ASSA ABLOY''s Försäljning per produktgrupp sets its product groups '
+   'down and its divisions across, read the other way once the divisions restate its segment table '
+   '(2026-12-20)')
 on conflict (regulator, rule, pattern) do update
    set role = excluded.role, priority = excluded.priority, note = excluded.note;
 
