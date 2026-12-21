@@ -15,8 +15,9 @@
 -- undimensioned, so those concepts are a `bank_signal`, and the `bank_concept` rule applies only in
 -- a report carrying one.
 --
--- MEASURED in the gate over every ESEF report raw holds (3,697), these rows against the database's:
--- see the gate's figures in the umbrella's todos.md (Phase 6c, reader gaps, ESEF).
+-- MEASURED in the gate over every ESEF report raw holds (3,697), these rows and muffin-ingest#270's
+-- reader against the database's rows and the running reader: 35 revenue splits gained, 0 lost, no
+-- key holding two values; 74 reports gain a total-income split; Husqvarna gains its product split.
 
 alter table market.segment_note_rule drop constraint if exists segment_note_rule_rule;
 alter table market.segment_note_rule add constraint segment_note_rule_rule
@@ -42,10 +43,10 @@ insert into market.segment_note_rule (regulator, rule, pattern, role, priority, 
    'A bank''s total income, in a bank''s report only: SCA and De''Longhi tag their revenue with it'),
   ('esef', 'bank_signal', '^(InterestRevenueExpense|FeeAndCommissionIncomeExpense)$', 'total_income', 99,
    'Net interest or net fee income tagged undimensioned: the report is a bank''s (measured 2026-12-20)'),
-  ('esef', 'heading', '(?i)produktgrupp|produktkategori|tuoteryhm', 'product', 35,
-   'A Nordic product-group heading: ASSA ABLOY''s Försäljning per produktgrupp sets its product groups '
-   'down and its divisions across, read the other way once the divisions restate its segment table '
-   '(2026-12-20)')
+  ('esef', 'heading', '(?i)(per|efter|fördelat på|fordelt på) produkt(grupp|kategori)|tuoteryhmittäin', 'product', 35,
+   'A Nordic by-product-group heading: ASSA ABLOY''s Försäljning per produktgrupp sets its product '
+   'groups down and its divisions across. Not the bare word: Husqvarna''s segment prose names its '
+   'products (2026-12-21)')
 on conflict (regulator, rule, pattern) do update
    set role = excluded.role, priority = excluded.priority, note = excluded.note;
 
