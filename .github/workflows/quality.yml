@@ -333,6 +333,29 @@ jobs:
           - 5432:5432
     steps:
       - uses: actions/checkout@v7
+      # A NEW MIGRATION IS DATED AFTER EVERY MIGRATION ON MAIN. `supabase db push` refuses a local
+      # migration older than the newest one the database has applied ("Found local migration files
+      # to be inserted before the last migration on remote database"), and applying the set in
+      # order on a fresh database, as every step below does, cannot see it. The ESEF and China
+      # migrations of 2026-12-20 were written before #608's and failed the deploy of 2026-12-22.
+      - name: A new migration is dated after every migration on main
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          git fetch -q --depth=1 origin "${{ github.base_ref }}"
+          ver() { sed -n 's#^stack/supabase/migrations/\([0-9]\{14\}\)_.*\.sql$#\1#p'; }
+          newest=$(git ls-tree -r --name-only FETCH_HEAD -- stack/supabase/migrations/ | ver | sort | tail -1)
+          added=$(git ls-tree -r --name-only HEAD -- stack/supabase/migrations/ | sort \
+                  | comm -23 - <(git ls-tree -r --name-only FETCH_HEAD -- stack/supabase/migrations/ | sort) | ver)
+          bad=0
+          for v in $added; do
+            if [ "$v" \< "$newest" ] || [ "$v" = "$newest" ]; then
+              echo "::error::migration $v is not dated after main's newest ($newest): db push would refuse it"
+              bad=1
+            fi
+          done
+          [ "$bad" = 0 ] && echo "  ok  every new migration is dated after $newest"
+          exit $bad
       - name: Apply the legacy migrations twice
         # STILL APPLIED, AND STILL TWICE — as the REFERENCE the baseline is measured against.
         # These 204 files are no longer applied by a deploy (see `migrations-legacy/`), but they
