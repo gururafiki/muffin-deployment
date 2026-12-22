@@ -1,0 +1,20 @@
+-- A COMPANY WITHOUT SUBSIDIARIES IS READ FROM ITS STANDALONE RESULTS, AND INDIA'S FILINGS ARE READ
+-- AGAIN (Phase 6c's reader gaps; muffin-ingest#275, rolled before this deploys).
+--
+-- WHY. NSE's lane took a standalone filing as "nothing to take", which is right only beside a
+-- consolidated result for the same year. 55 of 642 filers file standalone only (Tata Elxsi since
+-- FY2016, Gillette India, Bharti Hexacom), so every split they state was refused, and their FY2025+
+-- integrated filings were never even named. Measured 2026-12-22 on India's 168 large equities with
+-- no placed split: 140 state "single segment" in their own filing; the standalone-only companies
+-- were among the rest.
+--
+-- THE RULE (muffin-ingest's `facets/nse.py`): a standalone filing is its year's statement when no
+-- consolidated result is listed for that year and the year lies outside the company's consolidated
+-- span. A gap year between consolidated years is a consolidated row missing from the list (Reliance
+-- FY2022), and stays refused. Segment names are also unescaped now: `&amp;` had named 160 members
+-- `...Amp...` (2,381 rows of 88 companies), and a re-read retracts each filing's old rows.
+--
+-- GATED over every NSE filing production holds: 0 revenue splits lost, 46 gained over 17 filers from
+-- held documents, 392 filings changed only by the rename. India's raw is kept whole, so the re-read
+-- fetches only the 147 FY2025/26 standalone integrated filings the rule newly names.
+update market.segment_parser set version = 22 where regulator = 'nse' and version < 22;
