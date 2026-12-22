@@ -8,33 +8,31 @@ begin
   end if;
 end $$;
 create view market.security_earnings_history as
-WITH per_source AS (
-         SELECT security_eps_history.security_id,
-            security_eps_history.source_code,
-            count(*) AS quarters,
-            max(security_eps_history.period_ending) AS newest,
-            max(max(security_eps_history.period_ending)) OVER (PARTITION BY security_eps_history.security_id) AS newest_any
-           FROM market.security_eps_history
-          GROUP BY security_eps_history.security_id, security_eps_history.source_code
-        ), chosen AS (
-         SELECT DISTINCT ON (s.security_id) s.security_id,
-            s.source_code
-           FROM per_source s
-             JOIN market.data_source ds ON ds.code = s.source_code
-          ORDER BY s.security_id, (s.newest >= (s.newest_any - 100)) DESC, s.quarters DESC, ds.priority DESC, s.source_code
+WITH ranked AS (
+         SELECT h.security_id,
+            h.period_ending,
+            h.reported_date,
+            h.eps_actual,
+            h.eps_estimated,
+            h.source_code,
+            h.as_of,
+            COALESCE(p.rank, 2147483647) AS rank,
+            first_value(h.reported_date) OVER (PARTITION BY h.security_id, h.period_ending ORDER BY (h.reported_date IS NULL), (COALESCE(p.rank, 2147483647)), h.source_code) AS quarter_reported
+           FROM market.security_eps_history h
+             LEFT JOIN market.eps_history_precedence p ON p.source_code = h.source_code
         )
- SELECT h.security_id,
-    h.period_ending,
-    h.reported_date,
-    h.eps_actual AS actual,
-    h.eps_estimated AS estimate,
-    h.eps_actual - h.eps_estimated AS surprise,
+ SELECT DISTINCT ON (security_id, period_ending) security_id,
+    period_ending,
+    COALESCE(reported_date, quarter_reported) AS reported_date,
+    eps_actual AS actual,
+    eps_estimated AS estimate,
+    eps_actual - eps_estimated AS surprise,
         CASE
-            WHEN h.eps_estimated <> 0::numeric THEN round((h.eps_actual - h.eps_estimated) / abs(h.eps_estimated) * 100::numeric, 2)
+            WHEN eps_estimated <> 0::numeric THEN round((eps_actual - eps_estimated) / abs(eps_estimated) * 100::numeric, 2)
             ELSE NULL::numeric
         END AS surprise_pct,
-    h.eps_actual >= h.eps_estimated AS beat,
-    h.source_code,
-    h.as_of
-   FROM market.security_eps_history h
-     JOIN chosen c ON c.security_id = h.security_id AND c.source_code = h.source_code;
+    eps_actual >= eps_estimated AS beat,
+    source_code,
+    as_of
+   FROM ranked r
+  ORDER BY security_id, period_ending, (eps_actual IS NULL), rank, source_code;
