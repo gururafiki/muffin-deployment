@@ -133,18 +133,22 @@ export const nseArchives = () => origin('NSE_ARCHIVES_BASE_URL', 'https://nsearc
  */
 export const yahooRss = () => origin('YAHOO_RSS_BASE_URL', 'https://feeds.finance.yahoo.com')
 
-/** `api.nasdaq.com` — nasdaq's earnings calendar, one date per request; muffin-ingest's lane. */
-export const nasdaq = () => origin('NASDAQ_BASE_URL', 'https://api.nasdaq.com')
+/**
+ * `www.alphavantage.co` — Alpha Vantage's earnings calendar, one request a day; muffin-ingest's
+ * earnings lane since nasdaq's front refused it (2026-12-22). Listed for
+ * `http-cache-covers-every-provider`, as EDINET is.
+ */
+export const alphaVantage = () => origin('ALPHA_VANTAGE_BASE_URL', 'https://www.alphavantage.co')
 
 /**
  * `stats.bis.org` — BIS's statistics API: Japan's monthly CPI, which OECD stopped publishing in
- * 2021-06; muffin-ingest's macro lane. Listed for `http-cache-covers-every-provider`, as nasdaq is.
+ * 2021-06; muffin-ingest's macro lane. Listed for `http-cache-covers-every-provider`, as EDINET is.
  */
 export const bis = () => origin('BIS_BASE_URL', 'https://stats.bis.org')
 
 /**
  * `api.edinet-fsa.go.jp` — EDINET's API: one day's documents and a document's archive; muffin-ingest's
- * Japan segment lane. Listed for `http-cache-covers-every-provider`, as nasdaq is.
+ * Japan segment lane. Listed for `http-cache-covers-every-provider`, as DART's is.
  */
 export const edinet = () => origin('EDINET_BASE_URL', 'https://api.edinet-fsa.go.jp')
 
