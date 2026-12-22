@@ -20,6 +20,11 @@ begin;
 
 delete from market.one_shot where key = 'cninfo-requeue-no-rows-for-the-note-2026-11-27';
 delete from market.segment_note_rule where regulator = 'cninfo';
+-- RULE KINDS A LATER MIGRATION ADDED are not this migration's to know: re-run, it redefines the
+-- rule check with its own list, and Europe's `bank_concept` and `bank_signal` rows (migration
+-- 20261220190000) would violate it. The test rolls back, so they return.
+delete from market.segment_note_rule
+ where rule not in ('block', 'heading', 'label', 'concept', 'member');
 delete from market.segment_axis where axis = 'cninfo:经营分部';
 
 insert into market.security_type (code, name) values ('equity','Equity') on conflict do nothing;
