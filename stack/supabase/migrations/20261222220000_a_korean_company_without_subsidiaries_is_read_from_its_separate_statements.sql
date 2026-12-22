@@ -1,0 +1,15 @@
+-- A KOREAN COMPANY WITHOUT SUBSIDIARIES IS READ FROM ITS SEPARATE STATEMENTS, AND KOREA'S REPORTS
+-- ARE READ AGAIN (Phase 6c's reader gaps; muffin-ingest#277, rolled before this deploys).
+--
+-- WHY. DART qualifies every figure as consolidated or separate, and `segment_axis` pins
+-- `ConsolidatedAndSeparateFinancialStatementsAxis` to `ConsolidatedMember`. That is right for a
+-- company that consolidates, whose separate figures are the parent's alone, and it refused every
+-- figure of a company that files separate statements only: HPSP's geography and product splits
+-- each add up to its separate revenue, 172,964,572,000 won. The pin stays as it is; the DART reader
+-- reads an instance with no consolidated figure as the statement, and only when every held report
+-- of the filer for that year is separate-only, since a correction can restate only the separate
+-- statements of a consolidated year (01084364's FY2020, refiled 2022).
+--
+-- GATED over every held DART archive: 193 revenue splits gained over 39 filers, none lost, no
+-- consolidated filing changed. DART's archives are kept whole, so the re-read is local.
+update market.segment_parser set version = 22 where regulator = 'dart' and version < 22;
