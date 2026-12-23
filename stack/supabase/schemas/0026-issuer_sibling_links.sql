@@ -11,11 +11,49 @@ AS $function$
      group by h.issuer_id
     -- ONE FILER PER ISSUER, or the issuer is refused: two filer ids is a question, not a choice.
     having count(distinct (h.source_code, h.filer_id)) = 1
+  ),
+  -- THE REGISTRY FILERS OF KOREAN EQUITIES HOLDING ACCOUNTS, by KRX issuer code (ISIN digits 4-8).
+  krx_held as materialized (
+    select substr(i.value, 4, 5) issuer_code, f.security_id, f.source_code, f.filer_id
+      from market.security_filer f
+      join market.disclosure_source d on d.code = f.source_code and d.enabled
+      join market.security s on s.security_id = f.security_id
+      join market.security_identifier i
+        on i.security_id = f.security_id and i.kind_code = 'isin'
+       and i.value ~ '^KR7[0-9A-Z]{9}$'
+     where f.via = 'registry' and s.security_type_code = 'equity'
+       and exists (select 1
+                     from market.security_filing sf
+                     join market.filing_form ff
+                       on ff.source_code = f.source_code and ff.form_code = sf.report_type
+                    where sf.security_id = f.security_id and ff.is_annual and ff.carries_segments)
+  ),
+  by_krx as materialized (
+    select k.issuer_code, min(k.source_code) source_code, min(k.filer_id) filer_id
+      from krx_held k
+     group by k.issuer_code
+    having count(distinct (k.source_code, k.filer_id)) = 1
+  ),
+  candidates as (
+    select s.security_id, i.source_code, i.filer_id
+      from by_issuer i
+      join market.security s on s.issuer_id = i.issuer_id
+     where s.security_type_code = 'equity'
+    union
+    select si.security_id, k.source_code, k.filer_id
+      from by_krx k
+      join market.security_identifier si
+        on si.kind_code = 'isin' and si.value ~ '^KR7[0-9A-Z]{9}$'
+       and substr(si.value, 4, 5) = k.issuer_code
+      join market.security s on s.security_id = si.security_id
+     where s.security_type_code = 'equity'
   )
-  select s.security_id, i.source_code, i.filer_id
-    from by_issuer i
-    join market.security s on s.issuer_id = i.issuer_id
-   where s.security_type_code = 'equity'
-     -- HOLES ONLY: a listing holding its own registry filer with accounts is served already.
-     and not exists (select 1 from held h where h.security_id = s.security_id)
+  select c.security_id, min(c.source_code), min(c.filer_id)
+    from candidates c
+   -- HOLES ONLY: a listing holding its own registry filer with accounts is served already.
+   where not exists (select 1 from held h where h.security_id = c.security_id)
+     and not exists (select 1 from krx_held k where k.security_id = c.security_id)
+   group by c.security_id
+  -- A LEI LINK AND A KRX LINK NAMING DIFFERENT FILERS is a question, not a choice.
+  having count(distinct (c.source_code, c.filer_id)) = 1
 $function$;
