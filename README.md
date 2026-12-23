@@ -186,6 +186,12 @@ tables + LangGraph's tables in `public`) and uploads it to OCI Object Storage.
   > (`019f8476-…`, 2026-07-21), and 95 % of all blob bytes are the `messages` channel — not the
   > capture channels (`subagent_runs` was 350 kB).
 
+- **Dagster's database** (`dagster`, on the same server) is dumped after it as its own object,
+  `s3://muffin-db-backups/dagster/<UTC-timestamp>.dump` (`pg_dump -Fc`), kept **7 days**: partition
+  status, the dynamic grids, sensor cursors and run history. Until 2026-12-23 nothing backed it up.
+  Restore with the Dagster services stopped: `pg_restore -U supabase_admin -d dagster --clean
+  --if-exists <file>`.
+
 - **Turning it on.** Set `db_backups_include_checkpoints: true` in `config.yml`. Recommended order:
 
   1. `muffin-prune-thread.sh <thread-uuid>` on the node — **dry run**, prints what it would delete.
@@ -204,7 +210,7 @@ tables + LangGraph's tables in `public`) and uploads it to OCI Object Storage.
   stages the S3 creds to `/etc/muffin/backup.env` (the **same** Customer Secret Keys as the tfstate
   backend — `AWS_ACCESS_KEY_ID`/`SECRET` from the deploy env; no new secret). Upload is a throwaway
   `amazon/aws-cli` container against the S3-compatible endpoint. Logs: `/var/log/muffin-db-backup.log`.
-- **Scope:** `supabase-db` only. `langgraph-postgres` (unused since the cutover) and
+- **Scope:** `supabase-db` only (its `postgres` and `dagster` databases). `langgraph-postgres` (unused since the cutover) and
   `firecrawl-postgres` (ephemeral crawl queue) are not backed up.
 
 **Restore.** Two rules that make it actually work (verified 2026-07-21 — restoring as `postgres`
