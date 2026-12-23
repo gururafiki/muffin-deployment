@@ -216,6 +216,17 @@ ssh muffin "$G backfill-status --id <backfillId>" < scripts/dagster_gql.py
   killed with `reexecute --runs <full id>,<full id>`: ALL_STEPS keeps the parent's partition range
   and tags, so a backfill's run counts for its backfill again, and an eager run (which a kill
   leaves "handled") is not left until its upstream next updates.
+- **Look for a failed run's child before re-running it.** A retried run keeps its FAILURE status, so a
+  backfill whose five failures had been re-queued the day before read as five failures nobody had
+  touched, and they were queued twice (2026-12-23). List them with their retries:
+  ```sql
+  select left(f.run_id, 8), t.value backfill,
+         (select string_agg(left(c.run_id, 8) || '=' || c.status, ',') from run_tags p
+            join runs c using (run_id) where p.key = 'dagster/parent_run_id' and p.value = f.run_id) retried
+    from runs f join run_tags t using (run_id)
+   where t.key = 'dagster/backfill' and f.status = 'FAILURE'
+     and f.create_timestamp > now() at time zone 'utc' - interval '6 days';
+  ```
 - **A lane fetched through http-cache** (FX spot) can receive the previous day's body. Check
   `docker service logs muffin_http-cache --since 1h` for `STALE`, and check the table, not the run.
 

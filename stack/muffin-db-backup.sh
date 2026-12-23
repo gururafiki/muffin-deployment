@@ -4,7 +4,8 @@
 # Rendered onto the node by Ansible (muffin_stack.yml). Dumps the cluster ROLES
 # plus the `postgres` database (which holds Supabase auth + storage metadata, the
 # app tables, and LangGraph's thread/run/store history), and uploads a gzipped
-# SQL file. Retention (30 days) is pruned here (the bucket has no OCI lifecycle
+# SQL file. Dagster's own database follows as a second object (7 days).
+# Retention (30 days) is pruned here (the bucket has no OCI lifecycle
 # policy — that needs a tenancy IAM grant).
 #
 # By default the LangGraph checkpoint tables (`public.checkpoint*`) are excluded
@@ -47,7 +48,7 @@ OUT="/tmp/${NAME}"
 log() { echo "$(date -u +%FT%TZ) muffin-db-backup: $*"; }
 
 # Reclaim any dump left behind by an interrupted run.
-rm -f /tmp/supabase-db-*.sql.gz
+rm -f /tmp/supabase-db-*.sql.gz /tmp/dagster-*.dump
 
 cid="$(docker ps -qf name=muffin_supabase-db | head -1)"
 if [ -z "$cid" ]; then log "ERROR: supabase-db container not found"; exit 1; fi
@@ -88,13 +89,34 @@ log "uploaded s3://${BUCKET}/supabase-db/${NAME}"
 
 rm -f "$OUT"
 
-# Retention: delete backups older than RETAIN_DAYS (no OCI lifecycle policy —
+# Retention: delete objects under a prefix older than N days (no OCI lifecycle policy —
 # that needs a tenancy IAM grant). Tolerant so a prune hiccup never fails the
 # (already-succeeded) backup. `aws s3 ls` prints "<date> <time> <size> <key>".
-RETAIN_DAYS=30
-cutoff="$(date -u -d "${RETAIN_DAYS} days ago" +%Y-%m-%d)"
-old="$(aws s3 ls "s3://${BUCKET}/supabase-db/" 2>/dev/null | awk -v c="$cutoff" '$1 < c {print $4}')" || true
-for key in $old; do
-  [ -n "$key" ] || continue
-  aws s3 rm "s3://${BUCKET}/supabase-db/${key}" --only-show-errors && log "pruned ${key}"
-done
+prune_older() {
+  local prefix="$1" cutoff old key
+  cutoff="$(date -u -d "$2 days ago" +%Y-%m-%d)"
+  old="$(aws s3 ls "s3://${BUCKET}/${prefix}/" 2>/dev/null | awk -v c="$cutoff" '$1 < c {print $4}')" || true
+  for key in $old; do
+    [ -n "$key" ] || continue
+    aws s3 rm "s3://${BUCKET}/${prefix}/${key}" --only-show-errors && log "pruned ${prefix}/${key}"
+  done
+}
+prune_older supabase-db 30 || true
+
+# DAGSTER'S OWN DATABASE, as its own object. It is a second database on this server and the dump
+# above never held it (found 2026-12-23): every partition's status, the dynamic grids, sensor
+# cursors and run history. Losing it loses no market data, but every ingestion lane would read as
+# never collected and ask its provider for everything again, weeks of paced fetching.
+#
+# Last, so a failure here never costs the backup above. Seven days: it is operational state, and an
+# old copy is worth little. Custom format, compressed by pg_dump: 599 MB for 19 GB on 2026-12-23.
+# Restore: `pg_restore -U supabase_admin -d dagster --clean --if-exists <file>`, with the Dagster
+# services stopped.
+DAGSTER_NAME="dagster-${TS}.dump"
+DAGSTER_OUT="/tmp/${DAGSTER_NAME}"
+nice -n 19 ionice -c 3 docker exec "$cid" pg_dump -U supabase_admin -d dagster -Fc -Z zstd:3 > "$DAGSTER_OUT"
+log "dumped $(du -h "$DAGSTER_OUT" | cut -f1) -> ${DAGSTER_OUT}"
+aws s3 cp "/data/${DAGSTER_NAME}" "s3://${BUCKET}/dagster/${DAGSTER_NAME}" --only-show-errors
+log "uploaded s3://${BUCKET}/dagster/${DAGSTER_NAME}"
+rm -f "$DAGSTER_OUT"
+prune_older dagster 7 || true
