@@ -54,6 +54,19 @@ telemetry:
 run_coordinator:
   module: dagster.core.run_coordinator
   class: QueuedRunCoordinator
+  # A RUN DEQUEUED WHILE THE CODE SERVER RESTARTS GOES BACK IN THE QUEUE. A roll replaces the code
+  # location, and for the ~45 s before it serves again the daemon keeps dequeuing runs into a server
+  # that is not there. With the default (0 retries) each one fails at launch. Measured 2026-12-23:
+  # the 06:33 roll failed four queued backfill runs this way ("Could not reach user code server.
+  # gRPC Error code: UNAVAILABLE"), none of which had started, and each fired the failed-run
+  # alert. With retries the daemon re-queues such a run and stops dequeuing from that location for
+  # the delay (`queued_run_coordinator_daemon.py`, Dagster 1.13). Three tries a minute apart cover a
+  # roll; a build that never loads still fails its runs, after three minutes. These two keys may
+  # sit beside the `concurrency` block below: only `max_concurrent_runs`, `tag_concurrency_limits`
+  # and the op-buffer keys conflict with it.
+  config:
+    max_user_code_failure_retries: 3
+    user_code_failure_retry_delay: 60
 
 run_launcher:
   module: dagster

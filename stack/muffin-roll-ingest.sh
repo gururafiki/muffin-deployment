@@ -46,6 +46,10 @@ log() { printf '%s %s\n' "$(date -u +%H:%M:%S)" "$*"; }
 # `DefaultRunLauncher` does not support worker health checks (`supports_check_run_worker_health` is
 # the base class's False). Measured 2026-09-24: after the muffin-ingest#75 roll, `6c99d13c` held the
 # `sql` slot, with the symbology backfill's runs queued behind it, until it was failed by hand.
+#
+# QUEUED runs are not at risk: a run the daemon dequeues while the code server restarts goes back in
+# the queue (`max_user_code_failure_retries` in dagster.yaml). Before that setting, the 2026-12-23
+# roll failed four queued runs at launch.
 inflight_ids() {
   docker exec "$(docker ps -qf name=muffin_supabase-db | head -1)" \
     psql -U postgres -d dagster -tAc \
