@@ -102,10 +102,15 @@ gh workflow run -R gururafiki/muffin-deployment maintenance.yml --ref main -f ac
   has loaded (`== interrupted runs ==`). Wait for long runs anyway (`muffin-dagster-operations`) —
   a failed run is still lost work. If the roll exits early it prints `::error::interrupted and still
   holding their pool slots: <ids>`, and those must be failed by hand.
-- **A roll also fails runs LAUNCHED during it**, which its list does not name. On 2026-11-29 05:16
-  three `edinet_segment` backfill runs started between the pull and `LOADED` and failed with
-  `DagsterUserCodeUnreachableError` before any step. After a roll, list the FAILURE runs created in
-  its window, not only the ones it reported, and re-execute them (`dagster_gql.py reexecute`).
+- **A roll used to fail runs DEQUEUED during it**, which its list does not name. Three
+  `edinet_segment` runs on 2026-11-29 and four backfill runs on 2026-12-23 failed with
+  `DagsterUserCodeUnreachableError` before any step. Since muffin-deployment#618, `dagster.yaml`
+  sets `max_user_code_failure_retries: 3` (60 s apart), so the daemon puts such a run back in the
+  queue. After a roll, still list the FAILURE runs created in its window: one there means the build
+  did not load for three minutes, and it needs `dagster_gql.py reexecute` once fixed.
+- **A deploy that changes the Dagster config restarts all three services**, which kills in-flight
+  runs as a roll does. Since #618 its last play (`muffin-fail-orphaned-runs.sh`) fails every run
+  older than the code-location container now running, and prints them. Re-execute those.
 - **Read the roll's log.** A good roll prints `pulled <tag>`, `pinning <tag>@sha256:…`,
   `gRPC SERVING`, `muffin_ingest: LOADED`, then `== images ==` with `<service> <old> -> <new>` for
   all three services, `== specs ==` with `pinned` for all three, and `== interrupted runs ==` when
