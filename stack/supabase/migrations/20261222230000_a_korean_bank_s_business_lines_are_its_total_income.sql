@@ -1,0 +1,28 @@
+-- A KOREAN BANK'S BUSINESS LINES ARE ITS TOTAL INCOME, AND AN INSURER'S REPORT IS WITHIN THE GATE;
+-- KOREA'S REPORTS ARE READ AGAIN (Phase 6c's reader gaps; muffin-ingest, rolled before this
+-- deploys).
+--
+-- WHY. Korea's financial groups tag their FY2025 segment income statement line by line (net interest
+-- income, net fees, other operating income, G&A, the credit-loss charge, operating profit), each
+-- line that is not an IFRS concept on the filer's own extension. The reader knew none of them as
+-- revenue, so KB, Shinhan and Hana (about $87 bn) served no business lines although their
+-- operating-profit splits were stored. Earlier years carry no segment dimensions at all: FY2025 is
+-- the first year these filers tagged their notes.
+--
+-- THE RULE (the user's decision, 2026-12-22): the bank's own total-income line where it labels one
+-- 총영업이익 (Hana, 15.37 T won), else operating profit plus G&A plus the credit-loss charge per
+-- segment, marked computed and kept only where the segments add up to the filing's own segment
+-- total. KB's eight segments sum to its 18.64 T won column and, less the 0.70 T elimination, to its
+-- consolidated 17.95 T; Shinhan's six to 16.14 T. Only a filing stating net interest income per
+-- segment is rebuilt, and only when it places no revenue split. Gated over every held DART archive:
+-- 0 revenue splits lost, no other figure changed, seven filings gain a split (KB, Shinhan and Hana,
+-- FY2025 and FY2024). Woori's seven segments sum to its own 12.67 T column too, but it tags its
+-- cells without the consolidation-item qualifier that column carries, so they are offered only the
+-- consolidated figure and place nothing; that is a reader change of its own.
+--
+-- THE GATE. DART instances over 32 MB were refused. Measured over every held archive, there are
+-- five, all FY2025 insurers' reports (Hanwha Life 52.9 MB, Tongyang Life 44.6 MB, Samsung Fire
+-- 38.2 MB); the largest parses in 1.4 s at a 306 MB peak, so DART's gate is now SEC's 64 MB.
+--
+-- DART's archives are kept whole, so the re-read is local.
+update market.segment_parser set version = 23 where regulator = 'dart' and version < 23;
