@@ -342,6 +342,14 @@
         - dagster.yaml
         - workspace.yaml
 
+    # Run by the last play: fails the runs a restart of the code location killed. Outside
+    # /home/ubuntu/dagster on purpose, since every file there is in the Dagster config hash.
+    - name: Stage the orphaned-run cleanup
+      copy:
+        src: "{{ muffin_template_dir }}/muffin-fail-orphaned-runs.sh"
+        dest: /usr/local/bin/muffin-fail-orphaned-runs.sh
+        mode: "0755"
+
     # The RAW ingestion store: what a provider actually said, as Parquet, before anything
     # interprets it. Stage 2 of every pipeline reads it, so re-running a transformation after a
     # logic fix costs no provider request — see the umbrella's
@@ -1294,3 +1302,18 @@
         # CPU and buffer cache. Four deploys that day meant four extra dumps. The nightly cron above
         # is the backup; a fresh or replaced node gets its first one at the next 03:00 UTC.
         # To take one by hand: `sudo /usr/local/bin/muffin-db-backup.sh` on the node.
+
+# --- 8. Runs a restart of the code location killed --------------------------
+# A run is a child process of the code-location container, so a deploy that replaces it (any change
+# to the Dagster config hash) kills every run in flight and leaves its row STARTED, holding its pool
+# slot for ever. The roll fails the runs it interrupts; this is the deploy's half. The script's rule
+# is "started before the container now running", so a deploy that did not restart Dagster fails
+# nothing. Last in the playbook, so a failure here cannot skip the migrations.
+- name: Fail the Dagster runs a restart killed
+  hosts: manager
+  become: true
+  tasks:
+    - name: Fail the runs older than the code location
+      command: /usr/local/bin/muffin-fail-orphaned-runs.sh
+      register: _orphaned_runs
+      changed_when: "'-> ' in _orphaned_runs.stdout"
