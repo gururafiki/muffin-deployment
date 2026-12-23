@@ -8,12 +8,17 @@
 -- six banks' FY2022 segment lines came within their slack of the FY2021 consolidated 経常収益
 -- (E03555: 71,422 against 71,418 百万円) and each year's split was dated a year early.
 --
--- THE READER (code, no row here): a table under its own period line, 「当連結会計年度（自 2021年4月1日
--- 至 2022年3月31日）」, states that year, so its anchors (consolidated and segment totals) are the
--- figures of that period only: a flow ending that day, a stock at it. 平成, 令和 and 昭和 years and
--- full-width digits are read.
+-- THE READER (code, no row here):
+-- - a table under its own period line, 「当連結会計年度（自 2021年4月1日 至 2022年3月31日）」, states that
+--   year, so a figure tagged with a metric's own concept anchors it only in that year. A
+--   coincidence of value still places a line, as before. 平成, 令和 and 昭和 years are read, and a day
+--   mistyped by up to three is the one the filing tags;
+-- - 富士フイルム stacks its metrics in one table from FY2023 and before that groups its rows under
+--   figure-less segment rows; both are read, as are three reports of コナミ.
 --
--- MEASURED <gate numbers>.
+-- MEASURED over every held report (30,670), against the running reader: 173 reports gain a revenue
+-- split and none loses one; Fujifilm's ten and Konami's three gain their business split beside the
+-- regions they already had.
 --
 -- APPLIED AFTER THE ROLL, never before it: a bump the running reader saw would re-read every report
 -- with the old rules and stamp it at the new version.
