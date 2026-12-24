@@ -86,7 +86,7 @@ concurrency:
   # runs` while the conflicting key here was `pools`.
   runs:
     # THREE, and the node is the reason. Each run is a subprocess of the code-location container,
-    # and a segment parse costs ~124 MB of RSS, so the container's 2.5 GB is the real bound. The
+    # which holds the documents it fetched (up to ~1.3 GB), so the container's 5 GB is the bound. The
     # per-provider pools below are what actually serialise work; this only caps the total.
     max_concurrent_runs: 3
   pools:

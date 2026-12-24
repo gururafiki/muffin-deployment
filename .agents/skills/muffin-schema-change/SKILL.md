@@ -95,6 +95,15 @@ the node.
   prints its md5 as the SIG. Read the error each mutant was caught by: a mutant that fails for a
   reason of its own (a leftover temp table, a syntax error) proves nothing.
 
+- **A migration that writes ROWS (a control table, a re-queue) is replayed with
+  `scripts/replay_rows.sh`.** `replay.sh` runs every mutant in one database, and a row a mutant
+  inserted outlives the restore: on 2026-12-24 four of six read CAUGHT for the first one's row, and
+  only `RESTORE FAILED` on the last line said so. This script gives each mutant its own copy of the
+  database, built up to the migrations under test, and puts the mutant in the file's place too, so a
+  test that runs the migration with `\i` meets it. Name each mutant
+  `mut/<name>@<migration>.sql@<test>.sql` and set `NEW="<migration>.sql …"`. About three minutes for
+  eleven mutants.
+
 ## 4. Validate on production's rows, rolled back
 
 Install the new definition under a temporary name inside `begin; … rollback;`:

@@ -1,4 +1,4 @@
--- Hong Kong's segment note is read by rule (migration 20261224040000).
+-- Hong Kong's segment note is read by rule (migrations 20261224040000 and 20261224170000).
 --
 -- The vocabulary itself is proven in muffin-ingest, against the mirror these rows copy
 -- (`tests/unit/hkex_note_rules.py`, twelve captured reports). Here: the rows exist where the lane
@@ -52,6 +52,17 @@ begin
       ('label', 'Segment revenue', 'revenue'),
       ('label', 'Reportable segment profit (loss)', 'operating_income'),
       ('label', 'Inter-segment sales', 'skip'),
+      ('label', 'Sales to other segments', 'skip'),
+      -- Hong Kong and China Gas: a segment, without which its split never added up.
+      ('label', 'Other segments', null),
+      -- How property groups head a segment's result (Sun Hung Kai, Hang Lung).
+      ('label', 'Results', 'operating_income'),
+      ('label', 'Profit/(loss) from operations before changes in fair value of properties', 'operating_income'),
+      ('label', 'Share of results', null),
+      -- A mainland statement's two parts of its operating revenue are no split of it.
+      ('label', 'Main businesses', 'skip'),
+      ('label', 'Revenue from principal operations', 'revenue'),
+      ('heading', 'Type of revenue', 'product'),
       -- WH Group's and Cathay's segment tables: `Company` is not their total.
       ('label', 'Total', 'total'),
       ('label', 'The Company', null),
