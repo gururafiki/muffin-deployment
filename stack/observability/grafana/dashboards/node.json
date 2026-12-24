@@ -394,7 +394,7 @@
     "type": "prometheus",
     "uid": "muffin-prometheus"
    },
-   "description": "Each database on supabase-db, from postgres-exporter. `postgres` holds the market schema and the app; `dagster` is Dagster's run storage, and grows with every materialization and planned event: since 2026-11-03 the SEC filer lane visits all 3,726 filers each weekday, ~26,000 materializations plus as many planned events a day, ~55 MB a day before indexes (umbrella docs/deferred/2026-11-02-the-sec-lane-materialises-every-visited-filer.md). The user's decision (2026-11-04): accept it, chart it here, and alert at 20 GB (`muffin-dagster-storage-large`), which is when the prune (keep the newest materialization per asset and partition) gets built. Measured 2026-11-04: dagster 4.46 GB, postgres 21.2 GB.",
+   "description": "Each database on supabase-db, from postgres-exporter. `postgres` holds the market schema and the app; `dagster` is Dagster's run storage. It writes a materialization and a planned event for every partition a run visits (the SEC filer lane alone ~26,000 of each a weekday). Since 2026-12-24 the daily `dagster_event_log` job (04:40 UTC) deletes those a later one replaced, once 14 days old, so the line levels off; it fell from 20.5 GB to 9.3 GB that day. `muffin-dagster-storage-large` fires above 15 GB. Umbrella docs/deferred/2026-12-23-dagster-s-event-log-is-90-percent-superseded.md.",
    "gridPos": {
     "h": 8,
     "w": 24,
