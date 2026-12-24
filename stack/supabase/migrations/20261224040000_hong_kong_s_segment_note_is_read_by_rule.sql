@@ -5,7 +5,7 @@
 -- publishes every annual report since June 2007 as a PDF, in English, with no key: ~6,093 reports of
 -- theirs. muffin-ingest's `en_note` rebuilds the note's tables from the positions of their words and
 -- reads them with `segment_note`, held to the revenue of the audited income statement in the same PDF:
--- of 208 sampled reports it found the statement in 204 and placed a split in 182, most of the rest being
+-- of 208 sampled reports it found the statement in 204 and placed a split in 184, most of the rest being
 -- companies of one segment. Spec: umbrella docs/specs/2026-12-23-hong-kong-segments.md.
 --
 -- WHAT THIS ADDS, none of it enabled:
@@ -61,7 +61,7 @@ insert into market.segment_note_rule (regulator, rule, pattern, role, priority, 
   ('hkex', 'heading', '(?i)major customers?|timing of (?:revenue )?recognition|performance obligations?|contract (?:liabilities|balances|assets)|other segment information', 'skip', 40, 'not a member and not a line of revenue'),
   ('hkex', 'heading', '(?i)geograph|by (?:region|location|country|territory)|location of (?:the )?(?:customers|assets|operations)|place of domicile', 'geography', 30, null),
   ('hkex', 'heading', '(?i)by (?:major )?(?:product|service|categor|nature|type)|major products?|products? (?:and|or) services?|disaggregat|categories of revenue|service lines?|types? of (?:goods|customers?|services?|contracts?|products?)', 'product', 20, null),
-  ('hkex', 'heading', '(?i)segment|division|business (?:line|unit)|principal activit', 'business', 10, null),
+  ('hkex', 'heading', '(?i)segment|division|business (?:line|unit)|principal activit|(?:turnover|revenue).{0,40}by operating activit', 'business', 10, null),
   ('hkex', 'label', '(?i)^[\u2013\u2014-]?\s*(?:of which|including|representing)\b', 'subset', 130, 'an "of which" row'),
   ('hkex', 'label', '(?i)^(?:\([a-z]+\)\s*)?(?:dis)?continu(?:ing|ed)(?: operations?)?$', 'skip', 120, 'not a member and not a line of revenue'),
   ('hkex', 'label', '(?i)\b(?:inter|intra)-?\s?(?:segment|group|company|division)\b(?!.*eliminat)|between segments|other segments|to other segments', 'skip', 110, 'not a member and not a line of revenue'),

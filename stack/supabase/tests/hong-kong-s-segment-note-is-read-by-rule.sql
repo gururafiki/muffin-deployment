@@ -64,6 +64,7 @@ begin
       ('heading', 'Timing of revenue recognition', 'skip'),
       ('heading', 'Down a table''s rows: revenue by type', 'product'),
       ('heading', 'Across the columns, segments, of table 3', 'business'),
+      ('heading', 'Turnover of the Group by operating activities for the year is as follows:', 'business'),
       ('heading', 'Geographical information', 'geography'),
       ('member', 'The PRC', 'geography'),
       ('member', 'Property development', null)
