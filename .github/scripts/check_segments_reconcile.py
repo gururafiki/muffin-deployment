@@ -95,6 +95,11 @@ FILER_SOURCE = {
     "mops": "mops",
     "hkex": "hkex",
 }
+#: SEC's draw is larger, because its over-coverage is clustered: over the whole table on 2026-12-24
+#: it was 1.35% of 44,356 splits of 2016-2019, as on 2026-11-21, but held by 185 companies. A draw
+#: of 80 swings by about 0.7 points, so one day's (3.02%) crossed the 3% tripwire with nothing
+#: changed; one of 240 swings by about 0.4.
+SAMPLE_SIZE = {"sec-segments": 240}
 #: Filers drawn per security wanted. Measured 2026-11-25, the share of each regulator's filers with
 #: a served split: SEC 3,141 of 3,787, CNINFO 2,096 of 2,173, DART 489 of 1,086, NSE 329 of 642.
 #: Three filers per security wanted leaves DART and NSE, the sparsest, a full sample.
@@ -229,7 +234,7 @@ def main() -> int:
         return 1
     sample = []
     for source in SAMPLE_SOURCES:
-        drawn = sampled_securities(per_source, source, day)
+        drawn = sampled_securities(max(per_source, SAMPLE_SIZE.get(source, 0)), source, day)
         print(f"  sampling {len(drawn)} {source} securities with a served split (draw {day})")
         sample += [sid for sid in drawn if sid not in sample]
     if not sample:
