@@ -81,7 +81,9 @@ SERVED_OVER_TRIPWIRE = float(os.environ.get("SEGMENT_SERVED_TRIPWIRE", "0.025"))
 HISTORICAL_OVER_TRIPWIRE = {"<2016": 0.04, "2016-2019": 0.03, "2020-2023": 0.025, "2024+": 0.025}
 MIN_BAND_SPLITS = 200
 #: Each regulator is sampled on its own, so the lane draining hardest cannot be the whole sample.
-SAMPLE_SOURCES = ("sec-segments", "cninfo", "dart", "nse", "xbrl-org")
+#: Japan and Taiwan joined on 2026-12-24, weeks after their lanes: 2,068 splits re-checked on two
+#: draws, none served over its target. A regulator missing here is never checked, and nothing says so.
+SAMPLE_SOURCES = ("sec-segments", "cninfo", "dart", "nse", "xbrl-org", "edinet", "mops", "hkex")
 #: The regulator each segment source is filed under in `market.security_filer`.
 FILER_SOURCE = {
     "sec-segments": "sec",
@@ -89,6 +91,9 @@ FILER_SOURCE = {
     "dart": "dart",
     "nse": "nse",
     "xbrl-org": "esef",
+    "edinet": "edinet",
+    "mops": "mops",
+    "hkex": "hkex",
 }
 #: Filers drawn per security wanted. Measured 2026-11-25, the share of each regulator's filers with
 #: a served split: SEC 3,141 of 3,787, CNINFO 2,096 of 2,173, DART 489 of 1,086, NSE 329 of 642.
