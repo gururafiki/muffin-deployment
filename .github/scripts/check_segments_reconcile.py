@@ -81,7 +81,9 @@ SERVED_OVER_TRIPWIRE = float(os.environ.get("SEGMENT_SERVED_TRIPWIRE", "0.025"))
 HISTORICAL_OVER_TRIPWIRE = {"<2016": 0.04, "2016-2019": 0.03, "2020-2023": 0.025, "2024+": 0.025}
 MIN_BAND_SPLITS = 200
 #: Each regulator is sampled on its own, so the lane draining hardest cannot be the whole sample.
-SAMPLE_SOURCES = ("sec-segments", "cninfo", "dart", "nse", "xbrl-org")
+#: Japan and Taiwan joined on 2026-12-24, weeks after their lanes: 2,068 splits re-checked on two
+#: draws, none served over its target. `main` fails when an enabled regulator is missing here.
+SAMPLE_SOURCES = ("sec-segments", "cninfo", "dart", "nse", "xbrl-org", "edinet", "mops", "hkex")
 #: The regulator each segment source is filed under in `market.security_filer`.
 FILER_SOURCE = {
     "sec-segments": "sec",
@@ -89,7 +91,15 @@ FILER_SOURCE = {
     "dart": "dart",
     "nse": "nse",
     "xbrl-org": "esef",
+    "edinet": "edinet",
+    "mops": "mops",
+    "hkex": "hkex",
 }
+#: SEC's draw is larger, because its over-coverage is clustered: over the whole table on 2026-12-24
+#: it was 1.35% of 44,356 splits of 2016-2019, as on 2026-11-21, but held by 185 companies. A draw
+#: of 80 swings by about 0.7 points, so one day's (3.02%) crossed the 3% tripwire with nothing
+#: changed; one of 240 swings by about 0.4.
+SAMPLE_SIZE = {"sec-segments": 240}
 #: Filers drawn per security wanted. Measured 2026-11-25, the share of each regulator's filers with
 #: a served split: SEC 3,141 of 3,787, CNINFO 2,096 of 2,173, DART 489 of 1,086, NSE 329 of 642.
 #: Three filers per security wanted leaves DART and NSE, the sparsest, a full sample.
@@ -218,9 +228,13 @@ def main() -> int:
     # reporting ASML's FY2022 split at 34,114,800,000 against a filed 21,173,400,000.
     per_source = int(os.environ.get("SEGMENT_SAMPLE_SECURITIES", "80"))
     day = os.environ.get("SEGMENT_SAMPLE_DAY") or datetime.date.today().isoformat()
+    enabled = {r["code"] for r in get("disclosure_source?select=code&enabled=is.true")}
+    if missing := sorted(enabled - {FILER_SOURCE[s] for s in SAMPLE_SOURCES}):
+        print(f"::error::enabled regulators this check never samples: {', '.join(missing)}")
+        return 1
     sample = []
     for source in SAMPLE_SOURCES:
-        drawn = sampled_securities(per_source, source, day)
+        drawn = sampled_securities(max(per_source, SAMPLE_SIZE.get(source, 0)), source, day)
         print(f"  sampling {len(drawn)} {source} securities with a served split (draw {day})")
         sample += [sid for sid in drawn if sid not in sample]
     if not sample:

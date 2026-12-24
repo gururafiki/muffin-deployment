@@ -64,6 +64,15 @@ on conflict do nothing;
 -- is rebuilt (the non-concurrent form, which a transaction allows).
 refresh materialized view market.security_segment_spine;
 
+-- THE PLAN MUST COME FROM THIS FIXTURE, NOT FROM WHAT AUTOVACUUM LAST SAW. Without statistics of its
+-- own the planner chose by whatever earlier tests had left behind: on a fresh database the right
+-- function read 1,464 rows on its first run and passed on its second (2026-12-24), and CI failed on
+-- 5,780 for a change that touched neither the function nor this test.
+analyze market.security_segment;
+analyze market.security_segment_spine;
+analyze market.segment_alias;
+analyze market.segment_concept;
+
 set local enable_seqscan = off;
 
 do $$

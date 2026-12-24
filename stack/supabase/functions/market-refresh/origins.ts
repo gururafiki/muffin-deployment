@@ -168,3 +168,10 @@ export const xbrlOrg = () => origin('XBRL_ORG_BASE_URL', 'https://filings.xbrl.o
  * EDINET is.
  */
 export const mops = () => origin('MOPS_BASE_URL', 'https://doc.twse.com.tw')
+
+/**
+ * `www1.hkexnews.hk` — HKEXnews: the Hong Kong market's annual-report lists and the reports;
+ * muffin-ingest's Hong Kong segment lane. Listed for `http-cache-covers-every-provider`, as EDINET
+ * is.
+ */
+export const hkex = () => origin('HKEX_BASE_URL', 'https://www1.hkexnews.hk')
