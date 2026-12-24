@@ -310,7 +310,7 @@ groups:
         on /mnt/data (9% of 98 G), and daemon.json''s `data-root` does not control it. Cheap relief: `docker image prune -a` and reclaim the stale /var/lib/docker. The real fix is containerd''s own `root`
         — see todos.md.'
   - uid: muffin-dagster-storage-large
-    title: Dagster's run storage passed 20 GB
+    title: Dagster's run storage passed 15 GB
     condition: C
     data:
     - refId: A
@@ -339,7 +339,7 @@ groups:
         - evaluator:
             type: gt
             params:
-            - 20
+            - 15
     noDataState: NoData
     execErrState: Alerting
     for: 1h
@@ -347,7 +347,7 @@ groups:
       muffin: infra
     annotations:
       summary: 'Dagster''s database is {{ $values.B }} GB'
-      description: 'The SEC filer lane writes a materialization and a planned event for every filer it visits, ~26,000 of each a weekday (4.46 GB on 2026-11-04, ~55 MB a day). Skippable outputs cannot help: Dagster records an output for every partition of a run''s range. The user''s decision (2026-11-04): accept it until this fires, then build the prune, keeping the newest materialization per (asset, partition) so partition status survives. Never prune by age: that deletes the grid the sensors read. Note: umbrella docs/deferred/2026-11-02-the-sec-lane-materialises-every-visited-filer.md.'
+      description: 'The daily `dagster_event_log` job (04:40 UTC) deletes every materialization and planned event a later one of its partition replaced, once 14 days old, and left 9.3 GB on 2026-12-24. Above this it has stopped, or a lane writes far more than it did. Check the job''s last run and its `deleted` count first, then which asset grew. Never prune by age: the newest event of a partition is its status, and the sensors read it. Deleted rows are reused, not returned to the disk: after a long gap, `vacuum full event_logs` outside 00:00-03:30 (Dagster waits for it). Note: umbrella docs/deferred/2026-12-23-dagster-s-event-log-is-90-percent-superseded.md.'
   - uid: muffin-tls-cert-not-renewing
     title: An origin certificate is not being renewed
     condition: C

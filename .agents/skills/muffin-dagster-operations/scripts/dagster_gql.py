@@ -13,7 +13,7 @@ Commands (arguments are plain tokens, so they survive the ssh single quotes):
                     every run of the backfill gets the op config: a stage-2 replay over files on disk
                     is `--op-config sec_filer_facts.reparse=true`, without which a filer whose raw
                     was fetched by another run is skipped as unchanged
-    materialize     --assets a --reason <tag> [--checks a:check,…] [--dry-run]
+    materialize     --assets a --reason <tag> [--checks a:check,…] [--op-config a.key=value] [--dry-run]
                     unpartitioned assets, one run. An asset's checks run ONLY when named in
                     --checks: the launch sends an explicit check selection, and an empty one means
                     none (a run on 2026-10-03 materialized `security_listing` without its check).
@@ -139,10 +139,10 @@ def main() -> None:
         p.add_argument("--dry-run", action="store_true")
         p.add_argument("--max-runtime", type=int, help="seconds; the run monitor ends the run past it")
         p.add_argument("--priority", type=int, help="dagster/priority; -1 yields to every scheduled run")
+        p.add_argument("--op-config", default="", help="op.key=value,…, given to every run")
         if name == "backfill":
             p.add_argument("--partitions", required=True)
             p.add_argument("--exclude", default="", help="first..last: grid keys to leave out")
-            p.add_argument("--op-config", default="", help="op.key=value,…, given to every run")
         else:
             p.add_argument("--checks", default="", help="asset:check,… to run in the same run")
     job = sub.add_parser("job")
@@ -282,7 +282,7 @@ def main() -> None:
                     ],
                 },
                 "mode": "default",
-                "runConfigData": {},
+                "runConfigData": op_config(args.op_config),
                 "executionMetadata": {"tags": tags(args.reason, args.max_runtime, getattr(args, 'priority', None))},
             }
         }
