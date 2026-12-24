@@ -74,9 +74,10 @@ begin
     raise exception '部門間收入 (intersegment revenue) must be skipped';
   end if;
 
-  -- Not enabled until the lane is live: coverage counts only an enabled source.
-  if (select enabled from market.disclosure_source where code = 'mops') then
-    raise exception 'mops must stay disabled until its lane has read a tiny subset live';
+  -- Enabled since the lane read its whole grid (20261224170100): coverage counts only an enabled
+  -- source, and left disabled Taiwan would read as a market no regulator serves.
+  if (select enabled from market.disclosure_source where code = 'mops') is distinct from true then
+    raise exception 'mops must be enabled: its lane is live';
   end if;
   if (select country_iso2 from market.segment_member where member_code = 'mops:中國大陸')
      is distinct from 'CN' then

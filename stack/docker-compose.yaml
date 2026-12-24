@@ -1263,11 +1263,13 @@ services:
         delay: 10s
       resources:
         limits:
-          # The code server plus up to `max_concurrent_runs` subprocesses. openbb is imported
-          # in-process at ~250 MB per run and a segment parse costs ~124 MB of RSS, so three
-          # concurrent runs is what this number is for. `openbb-api` (1 GB) is retired once the
-          # last family moves, so the steady state is roughly flat against today.
-          memory: 2560M
+          # The code server plus up to `max_concurrent_runs` subprocesses, each up to ~1.3 GB: a
+          # run holds the documents it fetched up to its byte budget, and a stage-2 read of long
+          # filings holds one filer's. Sized for one such run until 2026-12-24, when Hong Kong's
+          # reports, Taiwan's and the SEC re-read ran together and the kernel killed twelve runs in
+          # three hours at the 2.5 GB limit (725 MB to 1.27 GB each). The node's lowest free memory
+          # over that week was 10.5 GB.
+          memory: 5G
 
   # Schedules, sensors and the run queue. NOT replicable — Dagster supports one daemon.
   dagster-daemon:
