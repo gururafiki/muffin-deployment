@@ -74,11 +74,22 @@ jobs:
           # in a SUBSHELL — an assignment there cannot reach the caller, so a `last_body` global
           # would read empty at exactly the moment it is wanted. A file outlives the subshell.
           BODY=/tmp/market-verify-last-body
+          #
+          # THREE TRIES. The run starts whenever GitHub gets to it, often beside a deploy's tail or
+          # the SEC filer wave, and one read of a view that takes 0.3 s passed anon's 3 seconds
+          # (2026-12-24, `sector_constituents`). What this must catch, a plan that flipped or a
+          # grant that went, fails all three.
           count() {
-            curl -sS --max-time 60 -D /tmp/market-verify-hdr -o "$BODY" "$BASE/rest/v1/$1" \
-              -H "apikey: $ANON" -H "Authorization: Bearer $ANON" \
-              -H 'Accept-Profile: market' -H 'Prefer: count=exact' -H 'Range: 0-0' 2>/dev/null
-            tr -d '\r' < /tmp/market-verify-hdr | awk -F'/' '/^[Cc]ontent-[Rr]ange:/ {print $2}'
+            local try n
+            for try in 1 2 3; do
+              : > /tmp/market-verify-hdr
+              curl -sS --max-time 60 -D /tmp/market-verify-hdr -o "$BODY" "$BASE/rest/v1/$1" \
+                -H "apikey: $ANON" -H "Authorization: Bearer $ANON" \
+                -H 'Accept-Profile: market' -H 'Prefer: count=exact' -H 'Range: 0-0' 2>/dev/null
+              n=$(tr -d '\r' < /tmp/market-verify-hdr | awk -F'/' '/^[Cc]ontent-[Rr]ange:/ {print $2}')
+              case "$n" in ''|*[!0-9]*) [ "$try" -lt 3 ] && sleep 15 ;; *) break ;; esac
+            done
+            printf '%s\n' "$n"
           }
           last_body() { head -c 200 "$BODY" 2>/dev/null || echo '<no body>'; }
 
