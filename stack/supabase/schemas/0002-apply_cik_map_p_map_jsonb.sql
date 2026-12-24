@@ -19,17 +19,18 @@ begin
   ),
   -- Every symbol a security may legitimately be keyed on, each carrying its precedence.
   candidates as (
-    -- 1. The ticker identifier. What the function has always used; unchanged.
+    -- 1. The ticker identifier. OpenFIGI writes a share class with a slash and SEC with a dash:
+    -- `HEI/A` is `HEI-A` there, and no ticker of SEC's holds a slash.
     select i.security_id, p.cik, 1 as precedence
       from market.security_identifier i
-      join pairs p on p.ticker = upper(i.value)
+      join pairs p on p.ticker = replace(upper(i.value), '/', '-')
      where i.kind_code = 'ticker'
     union all
     -- 2. The symbol a US venue actually lists the security under. Consulted only as a fallback.
     select l.security_id, p.cik, 2 as precedence
       from market.listing l
       join market.exchange e on e.exch_code = l.exch_code
-      join pairs p on p.ticker = upper(l.symbol)
+      join pairs p on p.ticker = replace(upper(l.symbol), '/', '-')
      where l.symbol is not null
        and e.country_iso2 = 'US'
   ),
