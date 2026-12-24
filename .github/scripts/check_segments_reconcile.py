@@ -82,7 +82,7 @@ HISTORICAL_OVER_TRIPWIRE = {"<2016": 0.04, "2016-2019": 0.03, "2020-2023": 0.025
 MIN_BAND_SPLITS = 200
 #: Each regulator is sampled on its own, so the lane draining hardest cannot be the whole sample.
 #: Japan and Taiwan joined on 2026-12-24, weeks after their lanes: 2,068 splits re-checked on two
-#: draws, none served over its target. A regulator missing here is never checked, and nothing says so.
+#: draws, none served over its target. `main` fails when an enabled regulator is missing here.
 SAMPLE_SOURCES = ("sec-segments", "cninfo", "dart", "nse", "xbrl-org", "edinet", "mops", "hkex")
 #: The regulator each segment source is filed under in `market.security_filer`.
 FILER_SOURCE = {
@@ -223,6 +223,10 @@ def main() -> int:
     # reporting ASML's FY2022 split at 34,114,800,000 against a filed 21,173,400,000.
     per_source = int(os.environ.get("SEGMENT_SAMPLE_SECURITIES", "80"))
     day = os.environ.get("SEGMENT_SAMPLE_DAY") or datetime.date.today().isoformat()
+    enabled = {r["code"] for r in get("disclosure_source?select=code&enabled=is.true")}
+    if missing := sorted(enabled - {FILER_SOURCE[s] for s in SAMPLE_SOURCES}):
+        print(f"::error::enabled regulators this check never samples: {', '.join(missing)}")
+        return 1
     sample = []
     for source in SAMPLE_SOURCES:
         drawn = sampled_securities(per_source, source, day)
