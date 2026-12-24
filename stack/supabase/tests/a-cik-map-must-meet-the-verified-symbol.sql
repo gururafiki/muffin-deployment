@@ -44,14 +44,19 @@ insert into market.security (security_id, name, security_type_code) values
   ('00000000-0000-0000-0000-000000188a04', 'T188 Ambiguous Inc',  'equity'),
   -- 5. Ticker identifier AND US listing both match, but to DIFFERENT CIKs. The identifier wins,
   --    which is what makes the widening strictly additive rather than a silent re-assignment.
-  ('00000000-0000-0000-0000-000000188a05', 'T188 Precedence Inc', 'equity')
+  ('00000000-0000-0000-0000-000000188a05', 'T188 Precedence Inc', 'equity'),
+  -- 6. THE HEICO SHAPE. Nothing carries SEC's spelling: the ticker and the US listing both have the
+  --    slash. 7. The same with a listing and no ticker.
+  ('00000000-0000-0000-0000-000000188a06', 'T188 Slash Inc',      'equity'),
+  ('00000000-0000-0000-0000-000000188a07', 'T188 Slash Listing',  'equity')
 on conflict (security_id) do nothing;
 
 insert into market.security_identifier (security_id, kind_code, value) values
   ('00000000-0000-0000-0000-000000188a01', 'ticker', 'T188ORD'),
   -- The Bloomberg spelling. Deliberately absent from the map below.
   ('00000000-0000-0000-0000-000000188a02', 'ticker', 'T188/B'),
-  ('00000000-0000-0000-0000-000000188a05', 'ticker', 'T188PRE')
+  ('00000000-0000-0000-0000-000000188a05', 'ticker', 'T188PRE'),
+  ('00000000-0000-0000-0000-000000188a06', 'ticker', 'T188S/A')
 on conflict (kind_code, value) do nothing;
 
 insert into market.listing (security_id, exch_code, symbol, is_primary) values
@@ -63,7 +68,8 @@ insert into market.listing (security_id, exch_code, symbol, is_primary) values
   -- Two US venues, two symbols, two different filers.
   ('00000000-0000-0000-0000-000000188a04', 'US', 'T188AMA', true),
   ('00000000-0000-0000-0000-000000188a04', 'UQ', 'T188AMB', false),
-  ('00000000-0000-0000-0000-000000188a05', 'US', 'T188ALT', false)
+  ('00000000-0000-0000-0000-000000188a05', 'US', 'T188ALT', false),
+  ('00000000-0000-0000-0000-000000188a07', 'US', 'T188L/B', true)
 on conflict (security_id, exch_code) do nothing;
 
 do $$
@@ -82,7 +88,9 @@ begin
     'T188AMA', 188004,   -- row 4, rival A
     'T188AMB', 188007,   -- row 4, rival B — a different company
     'T188PRE', 188005,   -- row 5, via the ticker identifier
-    'T188ALT', 188006    -- row 5, via the US listing — must LOSE to the identifier
+    'T188ALT', 188006,   -- row 5, via the US listing — must LOSE to the identifier
+    'T188S-A', 188008,   -- row 6, SEC's spelling of a share class
+    'T188L-B', 188009    -- row 7
   )) into v_updated;
 
   select cik into v_ordinary from market.security where security_id = '00000000-0000-0000-0000-000000188a01';
@@ -121,6 +129,13 @@ begin
                     '— the fallback must be consulted ONLY when the identifier matched nothing, or '
                     'the widening silently re-assigns CIKs that are already correct',
                     coalesce(v_prec::text, 'null');
+  end if;
+
+  if (select array_agg(cik order by security_id) from market.security
+       where security_id in ('00000000-0000-0000-0000-000000188a06',
+                             '00000000-0000-0000-0000-000000188a07'))
+     is distinct from array[188008, 188009] then
+    raise exception 'a share class spelled with a slash did not meet SEC''s dash';
   end if;
 
   -- Idempotence: a re-apply must change nothing, or a resource that runs on a TTL pays the WAL
