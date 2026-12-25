@@ -15,8 +15,9 @@ insert into market.exchange (exch_code, country_iso2, suffix, preference, enable
 insert into market.security (security_id, name, security_type_code, country_iso2) values
   ('19cdbd1e-3ee7-4fb8-90ba-d95fae2264cd','ExxonMobil Holdings Corp.','equity','US'),
   ('6b666f03-93a9-4bee-9e2b-3a896ab788ab','Exxon Mobil Corp.','equity','US'),
-  -- ONEOK's second record alone: nothing to merge it into, so it stays.
+  -- One record of a pair alone, on either side: nothing to merge, so it stays.
   ('ec8c643b-6466-44fd-aeae-6747fd8f2fe9','ONEOK Inc','equity','US'),
+  ('27c1b0f3-bbcc-41c0-bd73-c813880a1573','Rhinebeck Bancorp','equity','US'),
   ('00000000-0000-0000-0000-000012258001','HOLCIM AG NEW','equity','CH'),
   ('00000000-0000-0000-0000-000012258002','Holcim AG','equity','CH'),
   ('00000000-0000-0000-0000-000012258003','CALIDA HOLDING AG','equity','CH');
@@ -44,9 +45,9 @@ declare got text;
 begin
   select string_agg(coalesce(p.symbol, s.name), ', ' order by coalesce(p.symbol, s.name)) into got
     from market.security s left join market.security_provider_symbol p using (security_id)
-   where s.security_id in ('19cdbd1e-3ee7-4fb8-90ba-d95fae2264cd','6b666f03-93a9-4bee-9e2b-3a896ab788ab','ec8c643b-6466-44fd-aeae-6747fd8f2fe9')
+   where s.security_id in ('19cdbd1e-3ee7-4fb8-90ba-d95fae2264cd','6b666f03-93a9-4bee-9e2b-3a896ab788ab','ec8c643b-6466-44fd-aeae-6747fd8f2fe9','27c1b0f3-bbcc-41c0-bd73-c813880a1573')
       or s.security_id::text like '%1225800_' or p.symbol = 'CALN.SW';
-  if got is distinct from 'CALN.SW, HOLN.SW, ONEOK Inc, XOM' then raise exception 'held after the migration: %', got; end if;
+  if got is distinct from 'CALN.SW, HOLN.SW, ONEOK Inc, Rhinebeck Bancorp, XOM' then raise exception 'held after the migration: %', got; end if;
   if (select count(*) from market.security_statement where security_id = '19cdbd1e-3ee7-4fb8-90ba-d95fae2264cd') <> 1 then
     raise exception 'the merged record''s statement was lost';
   end if;
