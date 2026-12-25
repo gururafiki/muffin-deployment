@@ -129,6 +129,9 @@ QUERIES = [
     # selective name has to read most of the view to find its few. Measured as anon that day, best
     # of three: directory 125 ms for "ba" and 236 ms for "hollywood", tracked 223 ms for "ba".
     ("markets search, tracked", "security_current?select=security_id,name,symbol,sector_id,country_iso2&security_type_code=in.(equity,etf)&or=(symbol.ilike.ba*,name.ilike.*ba*)&order=name&limit=25"),
+    # Another symbol a company is known by: what an old link and a typed US over-the-counter ticker read.
+    ("stock page, an old ticker", "symbol_alias?select=symbol,current_symbol&symbol=eq.TCTZF&limit=1"),
+    ("markets search, by another symbol", "symbol_alias?select=symbol,current_symbol,security_id&symbol=ilike.ba*&order=symbol&limit=5"),
     ("markets search, directory, broad", "untracked_listing?select=figi,composite_figi,ticker,name,exch_code,country_iso2,provider_symbol&or=(ticker.ilike.ba*,name.ilike.*ba*)&order=name&limit=48"),
     ("markets search, directory, selective", "untracked_listing?select=figi,composite_figi,ticker,name,exch_code,country_iso2,provider_symbol&or=(ticker.ilike.hollywood*,name.ilike.*hollywood*)&order=name&limit=48"),
 ]

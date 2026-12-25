@@ -9,10 +9,10 @@ begin
 end $$;
 create view market.security_symbol as
 SELECT s.security_id,
-    COALESCE(( SELECT l.provider_symbol
+    COALESCE(ps.symbol, ( SELECT l.provider_symbol
            FROM market.listing l
           WHERE l.security_id = s.security_id AND l.is_primary
-         LIMIT 1), ps.symbol, t.value) AS symbol
+         LIMIT 1), t.value) AS symbol
    FROM market.security s
      LEFT JOIN LATERAL ( SELECT i.value
            FROM market.security_identifier i
@@ -20,7 +20,7 @@ SELECT s.security_id,
           ORDER BY i.value
          LIMIT 1) t ON true
      LEFT JOIN market.security_provider_symbol ps ON ps.security_id = s.security_id AND ps.provider_code = 'yfinance'::text
-  WHERE COALESCE(( SELECT l.provider_symbol
+  WHERE COALESCE(ps.symbol, ( SELECT l.provider_symbol
            FROM market.listing l
           WHERE l.security_id = s.security_id AND l.is_primary
-         LIMIT 1), ps.symbol, t.value) IS NOT NULL;
+         LIMIT 1), t.value) IS NOT NULL;
