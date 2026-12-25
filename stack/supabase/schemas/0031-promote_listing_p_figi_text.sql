@@ -36,6 +36,12 @@ begin
   end if;
 
   select * into v_listing from market.venue_listing where figi = p_figi;
+  -- THE COMPANY MAY BE TRACKED UNDER ANOTHER LINE. The share class is the same on every venue, so
+  -- holding it means holding the company; tracking it again would make a second record of it.
+  if exists (select 1 from market.security_identifier
+              where kind_code = 'share_class_figi' and value = v_listing.share_class_figi) then
+    return jsonb_build_object('figi', p_figi, 'promoted', false, 'reason', 'already tracked');
+  end if;
   if v_listing.figi is null then
     -- NOT IN THE DIRECTORY, AND THERE IS NO FALLBACK ANY MORE. The discovery sweep must have
     -- reached the listing first; telling the caller honestly beats inventing a security from a
@@ -63,6 +69,7 @@ begin
   insert into market.security_identifier (kind_code, value, security_id, source_code)
   select v.kind_code, v.value, v_security_id, 'openfigi'
     from (values ('figi', coalesce(v_listing.composite_figi, p_figi)),
+                 ('share_class_figi', v_listing.share_class_figi),
                  -- Only a US line's ticker is a `ticker` (see `promote_share_classes`).
                  ('ticker', case when v_listing.country_iso2 = 'US' then upper(v_listing.ticker) end)
          ) v (kind_code, value)
