@@ -79,6 +79,10 @@ def tags(
         out.append({"key": "dagster/max_runtime", "value": str(max_runtime)})
     if priority is not None:
         out.append({"key": "dagster/priority", "value": str(priority)})
+        if priority < 0:
+            # `dagster.yaml` lets two of these be in flight at once, so a backfill cannot hold
+            # every run slot while its steps wait for a pool.
+            out.append({"key": "muffin/background", "value": "true"})
     return out
 
 

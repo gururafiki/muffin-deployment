@@ -21,14 +21,16 @@ All reads go through the node (`muffin-reach-deployed-services`): the `dagster` 
 | Services | `muffin_dagster-webserver`, `muffin_dagster-daemon`, `muffin_muffin-ingest` (code location; runs are its child processes) |
 | Run storage | database `dagster`: `runs`, `run_tags`, `event_logs`, `asset_daemon_asset_evaluations`, `job_ticks`, `instigators` |
 | Raw Parquet | `/var/lib/muffin-ingest/raw/<asset>/<partition>.parquet` in the `muffin_muffin-ingest` container |
-| Instance config | `muffin-deployment/stack/dagster/dagster.yaml`: `max_concurrent_runs: 3`, pools `default_limit: 1`, `granularity: run`. `run_monitoring` (since 2026-10-04) ends a run past its `dagster/max_runtime` tag: 300 s on the short scheduled jobs, 1,800 s on `nightly_prices`, six hours on anything without one, and fails a run stuck starting for 300 s |
-| Nightly schedules (UTC) | `daily_fx`, `daily_indices` at 00:00 and `nightly_prices` at 00:00 (serialised by the `sql` pool; the two short lanes carry `dagster/priority: 1` and go first, since 2026-09-25). `nightly_prices` resumes after the last key the previous night asked for (`muffin/sweep_last` on every run); `heartbeat` at :07 hourly (no pool). Symbology: `new_symbols_needed` seeds the grid every 6 h, `symbology_rungs` (code location) requests the rungs, the default sensor adopts. **Nothing prunes** — `prune_dagster_storage` was deleted 2026-09-20 because it destroyed the partition grid the price sweep reads; The day-partitioned price lane (`daily_prices`, `raw_price_bars`, the day `price_bar`) and the `ingest` ledger were deleted 2026-10-04: a symbol the provider rejected alone is a `miss` in `market.identifier_probe` (provider `yfinance`), skipped for 30 days while the security keeps that symbol. |
-| Daily company lane (UTC) | `yahoo_companies` at 03:30, since 2026-10-18: a seventh of the universe a day (~1,810 companies) in runs of 100, each resuming after the previous day's last key, `dagster/max_runtime` 1,800 s. Each run holds the `yfinance` AND `sql` pools, and its `dagster/priority` 1 (since 2026-11-04) puts it ahead of the 03:00 stale-miss runs: on 2026-11-05 the day ran 03:30:45–05:05, and every `sql` lane created meanwhile waited until it ended. `derived_security_metrics` runs `derive_security_metrics` and `derive_ttm` at :17 and :47. The stock page's Refresh button launches one partition with `force: true`, `dagster/max_runtime=600` and `muffin/reason=refresh button: <SYMBOL>`. Since 2026-11-21 the job also reads each company's news (`raw_yahoo_news` → `company_news`, Yahoo's RSS feed, one request a company) and parses Yahoo's stored earnings (`yahoo_earnings`, no request); on 2026-11-22 the day ran 03:31–04:58 with both. |
+| Instance config | `muffin-deployment/stack/dagster/dagster.yaml`: `max_concurrent_runs: 4`, of which two may be tagged `muffin/background` (every floor run, and any `dagster_gql.py` launch with a negative priority), pools `default_limit: 1`, `granularity: op` (all since 2026-12-25): **a pool is held by the step that names it, not by its run**, so a started run may wait between its steps. The PDF readers (`cninfo_segment`, `mops_segment`, `hkex_segment`) hold `pdf`, every other stage 2 `sql`, and all of Yahoo is `yfinance`. `run_monitoring` (since 2026-10-04) ends a run past its `dagster/max_runtime` tag (each job's work plus 30 minutes for waiting, `lib/runtime.py`), six hours on anything without one, fails a run stuck starting for 300 s, and frees a dead run's slots within ~3 minutes (`free_slots_after_run_end_seconds`) |
+| Nightly schedules (UTC) | `daily_fx`, `daily_indices` at 00:00 and `nightly_prices` at 00:00 (a run's stage 2 and the next run's downloads overlap since 2026-12-25; the two short lanes carry `dagster/priority: 1` and go first, since 2026-09-25). `nightly_prices` resumes after the last key the previous night asked for (`muffin/sweep_last` on every run); `heartbeat` at :07 hourly (no pool). Symbology: `new_symbols_needed` seeds the grid every 6 h, `symbology_rungs` (code location) requests the rungs, the default sensor adopts. **Nothing prunes** — `prune_dagster_storage` was deleted 2026-09-20 because it destroyed the partition grid the price sweep reads; The day-partitioned price lane (`daily_prices`, `raw_price_bars`, the day `price_bar`) and the `ingest` ledger were deleted 2026-10-04: a symbol the provider rejected alone is a `miss` in `market.identifier_probe` (provider `yfinance`), skipped for 30 days while the security keeps that symbol. |
+| Daily company lane (UTC) | `yahoo_companies` at 03:30, since 2026-10-18: a seventh of the universe a day (~1,810 companies) in runs of 100, each resuming after the previous day's last key, `dagster/max_runtime` 3,600 s. Its `dagster/priority` 1 (since 2026-11-04) puts it ahead of the 03:00 stale-miss runs: on 2026-11-05 the day ran 03:30:45–05:05, and every `sql` lane created meanwhile waited until it ended. `derived_security_metrics` runs `derive_security_metrics` and `derive_ttm` at :17 and :47. The stock page's Refresh button launches one partition with `force: true`, `dagster/max_runtime=600` and `muffin/reason=refresh button: <SYMBOL>`. Since 2026-11-21 the job also reads each company's news (`raw_yahoo_news` → `company_news`, Yahoo's RSS feed, one request a company) and parses Yahoo's stored earnings (`yahoo_earnings`, no request); on 2026-11-22 the day ran 03:31–04:58 with both. |
 | Morning lanes (UTC) | `nasdaq_earnings_window` at 07:10 (one `nasdaq_day` partition per day from today−7 to today+21; ~2 minutes) and `macro_daily` at 07:40 (one `macro_indicator` partition per enabled series; `new_macro_series` adds a new row's partition). Their checks are WARN: `nasdaq_window_is_current`, `news_is_current`, `macro_series_fresh`. Nasdaq history before the window is an operator backfill of `raw_nasdaq_earnings,nasdaq_earnings`; a day Nasdaq answers `data: null` is an empty day, not a failure. |
 
 ## Last night, in order
 
-1. **Runs and waits.** `wait_s` far above a few seconds means queued behind a pool.
+1. **Runs and waits.** `wait_s` far above a few seconds means queued behind a pool or the four
+   run slots. Time spent waiting INSIDE a run, for the next step's slot, is in `run_s`: the event log
+   says "waiting for concurrency slots", and `select * from pending_steps` lists who waits for what.
    ```sql
    select left(run_id, 8) run, pipeline_name job, status, backfill_id,
           to_char(create_timestamp, 'MM-DD HH24:MI:SS') created,
@@ -143,7 +145,7 @@ The daemon stores an evaluation whenever the result changes:
   failed. Measured 2026-09-24: two failed ranges of 200 sat unrequested while ~120 later runs
   drained around them. After fixing the cause, backfill the partitions whose upstream is
   materialised and whose own is not — nothing else will.
-- **A run left `STARTED` after a roll holds its pool slot for ever.** The roll killed its process,
+- **A run left `STARTED` after a roll holds its run slot, and any pool its step had, for ever.** The roll killed its process,
   and run monitoring cannot see that, because `DefaultRunLauncher` does not support worker health
   checks. The roll fails such runs itself since muffin-deployment#387. When it could not — it
   exited early, or could not list them — fail each one inside the webserver container with
@@ -208,9 +210,9 @@ ssh muffin "$G backfill-status --id <backfillId>" < scripts/dagster_gql.py
 - **A price recovery names securities, never dates.** The lane is partitioned by security, and each
   run extends its securities from their own newest bar. A night that stopped early left its last
   asked key in the `muffin/sweep_last` tag; the next night resumes after it by itself.
-- **Order by run length.** Every stage-2 asset holds the `sql` pool for the whole run, so launch the
-  short lanes (FX ~25 s, indices ~20 s) before a price backfill. The heartbeat holds no pool since
-  2026-09-17, so it never queues behind one.
+- **At most four runs at once, and each holds its run slot while its next step waits.** Priority orders
+  the queue only. Give a backfill a negative priority: it then carries `muffin/background`, and two
+  such runs are the most that start at once. A run launched from the UI carries neither.
 - **Do not roll while a long run is in flight.** The roll kills it (`muffin-deploy`) and reports
   it failed; its log names each (`<id>  __ASSET_JOB: STARTED -> FAILURE`). Re-execute what it
   killed with `reexecute --runs <full id>,<full id>`: ALL_STEPS keeps the parent's partition range
@@ -287,8 +289,9 @@ Four regulators, each with its own filer grid: `sec_filer` (shared with the SEC 
   ssh muffin "$G backfill --assets raw_cninfo_filings,cninfo_segment --partitions grid:cninfo_filer --priority -1 --max-runtime 1800 --reason <why>" < scripts/dagster_gql.py
   ```
   **DART runs its stages as separate backfills** (`raw_dart_filings`, pool `dart`; then
-  `dart_segment`, pool `sql`), because DART is slow from outside Korea and a run holds every pool it
-  touches for its whole length. Run stage 2 once stage 1 has nothing unasked.
+  `dart_segment`, pool `sql`), because DART is slow from outside Korea and a run held every pool it
+  touched until 2026-12-25. Both stages in one backfill would work now. Run stage 2 once stage 1 has
+  nothing unasked.
 - **A run's budget is in bytes, so a pass leaves reports unasked.** Read the pass, then launch the
   next while `*_unasked` is non-zero:
   ```bash
