@@ -119,8 +119,11 @@ begin
     raise exception 'the promoted class is not priced with the spelling Yahoo priced (EIG.ZQ), but with %',
       (select symbol from market.security_provider_symbol where security_id = sid and provider_code = 'yfinance');
   end if;
-  if (select count(*) from market.security_identifier where security_id = sid) <> 3 then
-    raise exception 'the promoted class lacks its share-class, composite or ticker identifier';
+  -- No `ticker`: that kind is a US ticker, and this line is not a US one (20261225160000).
+  if (select string_agg(kind_code, ',' order by kind_code) from market.security_identifier where security_id = sid)
+     is distinct from 'figi,share_class_figi' then
+    raise exception 'the promoted class holds %, expected its share class and composite alone',
+      (select string_agg(kind_code, ',' order by kind_code) from market.security_identifier where security_id = sid);
   end if;
   raise notice 'ok  a wave promotes what it is handed, in the order handed, with the spelling handed';
 end $$;

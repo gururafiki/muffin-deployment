@@ -27,6 +27,7 @@ Commands (arguments are plain tokens, so they survive the ssh single quotes):
                     flight is TERMINATED mid-step (`run_launcher.terminate`), as a roll would.
                     The daemon acts on its next backfill iteration, not at once
     schedule-dry-run --schedule <name> --at 2026-09-26T00:00:00      read-only: what a tick would ask
+    sensor-reset    --sensor <name>       the same for a sensor; its cursor is kept
     schedule-reset  --schedule <name>
                     back to the status DECLARED IN CODE. A schedule started or stopped by hand keeps
                     that stored state through every roll, so changing `default_status` alone does
@@ -164,6 +165,8 @@ def main() -> None:
     status.add_argument("--id", required=True)
     cancel = sub.add_parser("cancel-backfill")
     cancel.add_argument("--id", required=True)
+    sensor_back = sub.add_parser("sensor-reset")
+    sensor_back.add_argument("--sensor", required=True)
     reset = sub.add_parser("schedule-reset")
     reset.add_argument("--schedule", required=True)
     dry = sub.add_parser("schedule-dry-run")
@@ -181,6 +184,9 @@ def main() -> None:
         schedule_dry_run(args.schedule, args.at)
         return
 
+    if args.command == "sensor-reset":
+        sensor_reset(args.sensor)
+        return
     if args.command == "schedule-reset":
         schedule_reset(args.schedule)
         return
@@ -310,6 +316,20 @@ def schedule_reset(schedule: str) -> None:
         "repositoryLocationName": LOCATION,
         "repositoryName": REPOSITORY,
         "scheduleName": schedule,
+    }
+    print(json.dumps(gql(query, {"s": selector}), indent=1)[:2000])
+
+
+def sensor_reset(sensor: str) -> None:
+    """Return a sensor to the status its code declares (`resetSensor`), keeping its cursor."""
+    query = """mutation($s: SensorSelector!) { resetSensor(sensorSelector: $s) {
+        __typename
+        ... on Sensor { name sensorState { status } }
+        ... on PythonError { message } } }"""
+    selector = {
+        "repositoryLocationName": LOCATION,
+        "repositoryName": REPOSITORY,
+        "sensorName": sensor,
     }
     print(json.dumps(gql(query, {"s": selector}), indent=1)[:2000])
 

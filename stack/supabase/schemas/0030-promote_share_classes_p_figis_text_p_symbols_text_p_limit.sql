@@ -72,7 +72,10 @@ begin
     union all
     select 'figi', coalesce(w.composite_figi, w.figi), w.security_id, 'openfigi' from wave w
     union all
-    select 'ticker', upper(w.ticker), w.security_id, 'openfigi' from wave w where w.ticker is not null
+    -- ONLY A US LINE'S TICKER IS A `ticker`: it is OpenFIGI's US answer everywhere else, and SEC's map
+    -- joins on it. Until 2026-12-25 a London `API` was stored so and got Agora's SEC number.
+    select 'ticker', upper(w.ticker), w.security_id, 'openfigi' from wave w
+     where w.ticker is not null and w.country_iso2 = 'US'
     on conflict (kind_code, value) do nothing
     returning 1
   ),

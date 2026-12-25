@@ -22,4 +22,6 @@ SELECT figi,
            FROM market.security_provider_symbol ps
           WHERE upper(ps.symbol) = upper(l.provider_symbol))) AND NOT (EXISTS ( SELECT 1
            FROM market.security_identifier ti
-          WHERE ti.kind_code = 'ticker'::text AND upper(ti.value) = upper(l.provider_symbol)));
+          WHERE ti.kind_code = 'ticker'::text AND upper(ti.value) = upper(l.provider_symbol))) AND NOT (EXISTS ( SELECT 1
+           FROM market.second_line sl
+          WHERE sl.figi = l.figi));
