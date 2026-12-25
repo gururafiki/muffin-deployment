@@ -8,46 +8,43 @@ begin
   end if;
 end $$;
 create view market.security_segment_current as
-WITH newest AS (
+WITH stated AS (
          SELECT g.security_id,
-            g.source_code,
-            g.axis,
-            max(g.period_ending) AS period_ending
-           FROM market.security_segment_latest g
-          WHERE g.partition_id = 1 AND g.period_type = 'annual'::text AND g.parent_member IS NULL
-          GROUP BY g.security_id, g.source_code, g.axis
-        ), latest AS (
-         SELECT DISTINCT ON (g.security_id, g.source_code, g.axis, g.member_code, g.metric_code) g.security_id,
             g.source_code,
             g.axis,
             g.member_code,
             g.metric_code,
+            g.period_type,
+            g.period_ending,
             g.value,
             g.currency_code,
-            g.period_ending,
             g.accession_number,
-            g.reconciled_to
+            g.reconciled_to,
+            max(g.period_ending) FILTER (WHERE g.period_type = 'annual'::text) OVER (PARTITION BY g.security_id, g.source_code, g.axis) AS newest
            FROM market.security_segment_latest g
-             JOIN newest n ON n.security_id = g.security_id AND n.source_code = g.source_code AND n.axis = g.axis AND n.period_ending = g.period_ending
-          WHERE g.partition_id = 1 AND g.period_type = 'annual'::text AND g.parent_member IS NULL
-          ORDER BY g.security_id, g.source_code, g.axis, g.member_code, g.metric_code, g.period_ending DESC
+          WHERE g.partition_id = 1 AND g.parent_member IS NULL AND (g.period_type = 'annual'::text OR g.period_type = 'instant'::text AND (g.metric_code = ANY (ARRAY['total_assets'::text, 'long_lived_assets'::text, 'goodwill'::text])))
         ), pivoted AS (
          SELECT l.security_id,
             l.source_code,
             l.axis,
             l.member_code,
-            max(l.currency_code) AS currency_code,
-            max(l.period_ending) AS period_ending,
-            max(l.accession_number) AS accession_number,
-            max(l.reconciled_to) AS reconciled_to,
-            max(l.value) FILTER (WHERE l.metric_code = 'revenue'::text) AS revenue,
-            max(l.value) FILTER (WHERE l.metric_code = 'operating_income'::text) AS operating_income,
-            max(l.value) FILTER (WHERE l.metric_code = 'capital_expenditure'::text) AS capital_expenditure,
-            max(l.value) FILTER (WHERE l.metric_code = 'depreciation'::text) AS depreciation,
-            max(l.value) FILTER (WHERE l.metric_code = 'cost_of_revenue'::text) AS cost_of_revenue,
-            max(l.value) FILTER (WHERE l.metric_code = 'total_income'::text) AS total_income
-           FROM latest l
+            max(l.currency_code) FILTER (WHERE l.period_type = 'annual'::text) AS currency_code,
+            max(l.newest) AS period_ending,
+            max(l.accession_number) FILTER (WHERE l.period_type = 'annual'::text) AS accession_number,
+            max(l.reconciled_to) FILTER (WHERE l.period_type = 'annual'::text) AS reconciled_to,
+            max(l.value) FILTER (WHERE l.period_type = 'annual'::text AND l.metric_code = 'revenue'::text) AS revenue,
+            max(l.value) FILTER (WHERE l.period_type = 'annual'::text AND l.metric_code = 'operating_income'::text) AS operating_income,
+            max(l.value) FILTER (WHERE l.period_type = 'annual'::text AND l.metric_code = 'capital_expenditure'::text) AS capital_expenditure,
+            max(l.value) FILTER (WHERE l.period_type = 'annual'::text AND l.metric_code = 'depreciation'::text) AS depreciation,
+            max(l.value) FILTER (WHERE l.period_type = 'annual'::text AND l.metric_code = 'cost_of_revenue'::text) AS cost_of_revenue,
+            max(l.value) FILTER (WHERE l.period_type = 'annual'::text AND l.metric_code = 'total_income'::text) AS total_income,
+            (array_agg(l.value ORDER BY l.period_ending DESC) FILTER (WHERE l.period_type = 'instant'::text AND l.metric_code = 'total_assets'::text))[1] AS total_assets,
+            (array_agg(l.value ORDER BY l.period_ending DESC) FILTER (WHERE l.period_type = 'instant'::text AND l.metric_code = 'long_lived_assets'::text))[1] AS long_lived_assets,
+            (array_agg(l.value ORDER BY l.period_ending DESC) FILTER (WHERE l.period_type = 'instant'::text AND l.metric_code = 'goodwill'::text))[1] AS goodwill
+           FROM stated l
+          WHERE l.period_type = 'annual'::text AND l.period_ending = l.newest OR l.period_type = 'instant'::text AND l.period_ending <= l.newest
           GROUP BY l.security_id, l.source_code, l.axis, l.member_code
+         HAVING count(*) FILTER (WHERE l.period_type = 'annual'::text) > 0
         ), ranked AS (
          SELECT q.security_id,
             q.source_code,
@@ -63,6 +60,9 @@ WITH newest AS (
             q.depreciation,
             q.cost_of_revenue,
             q.total_income,
+            q.total_assets,
+            q.long_lived_assets,
+            q.goodwill,
             max(q.period_ending) OVER (PARTITION BY q.security_id, q.source_code) AS source_newest,
             ds.priority AS source_priority
            FROM pivoted q
@@ -82,6 +82,9 @@ WITH newest AS (
             r.depreciation,
             r.cost_of_revenue,
             r.total_income,
+            r.total_assets,
+            r.long_lived_assets,
+            r.goodwill,
             r.source_newest,
             r.source_priority,
             dense_rank() OVER (PARTITION BY r.security_id ORDER BY r.source_newest DESC, r.source_priority DESC NULLS LAST, r.source_code) AS source_rank
@@ -98,7 +101,7 @@ WITH newest AS (
     p.capital_expenditure,
     p.depreciation,
     p.cost_of_revenue,
-    ast.value AS total_assets,
+    p.total_assets,
         CASE
             WHEN p.revenue IS NOT NULL AND p.revenue <> 0::numeric THEN round(100::numeric * p.operating_income / p.revenue, 2)
             ELSE NULL::numeric
@@ -112,7 +115,7 @@ WITH newest AS (
             ELSE NULL::numeric
         END AS capex_to_depreciation,
         CASE
-            WHEN ast.value IS NOT NULL AND ast.value <> 0::numeric THEN round(100::numeric * p.operating_income / ast.value, 2)
+            WHEN p.total_assets IS NOT NULL AND p.total_assets <> 0::numeric THEN round(100::numeric * p.operating_income / p.total_assets, 2)
             ELSE NULL::numeric
         END AS return_on_segment_assets_pct,
     round(100::numeric * p.revenue / NULLIF(sum(p.revenue) OVER (PARTITION BY p.security_id, p.axis), 0::numeric), 2) AS revenue_share_pct,
@@ -122,8 +125,8 @@ WITH newest AS (
     p.reconciled_to,
     sm.country_iso2,
     sm.label AS member_label,
-    lla.value AS long_lived_assets,
-    gw.value AS goodwill,
+    p.long_lived_assets,
+    p.goodwill,
     p.source_code,
     p.total_income,
     round(100::numeric * p.total_income / NULLIF(sum(p.total_income) OVER (PARTITION BY p.security_id, p.axis), 0::numeric), 2) AS total_income_share_pct
@@ -134,21 +137,6 @@ WITH newest AS (
           ORDER BY ax.priority DESC, ax.taxonomy
          LIMIT 1) a
      LEFT JOIN market.segment_member sm ON sm.member_code = p.member_code
-     LEFT JOIN LATERAL ( SELECT g.value
-           FROM market.security_segment_latest g
-          WHERE g.security_id = p.security_id AND g.source_code = p.source_code AND g.axis = p.axis AND g.member_code = p.member_code AND g.metric_code = 'total_assets'::text AND g.period_type = 'instant'::text AND g.partition_id = 1 AND g.parent_member IS NULL AND g.period_ending <= p.period_ending
-          ORDER BY g.period_ending DESC
-         LIMIT 1) ast ON true
-     LEFT JOIN LATERAL ( SELECT g.value
-           FROM market.security_segment_latest g
-          WHERE g.security_id = p.security_id AND g.source_code = p.source_code AND g.axis = p.axis AND g.member_code = p.member_code AND g.metric_code = 'long_lived_assets'::text AND g.period_type = 'instant'::text AND g.partition_id = 1 AND g.parent_member IS NULL AND g.period_ending <= p.period_ending
-          ORDER BY g.period_ending DESC
-         LIMIT 1) lla ON true
-     LEFT JOIN LATERAL ( SELECT g.value
-           FROM market.security_segment_latest g
-          WHERE g.security_id = p.security_id AND g.source_code = p.source_code AND g.axis = p.axis AND g.member_code = p.member_code AND g.metric_code = 'goodwill'::text AND g.period_type = 'instant'::text AND g.partition_id = 1 AND g.parent_member IS NULL AND g.period_ending <= p.period_ending
-          ORDER BY g.period_ending DESC
-         LIMIT 1) gw ON true
      LEFT JOIN LATERAL ( SELECT al_1.concept_code
            FROM market.segment_alias al_1
           WHERE al_1.member_code = p.member_code AND (al_1.security_id = p.security_id OR al_1.security_id IS NULL)
