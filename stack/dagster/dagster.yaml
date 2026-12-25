@@ -124,6 +124,17 @@ concurrency:
     #   * run limits that allow for waiting between steps (`SLOT_WAIT_SECONDS` there);
     #   * `free_slots_after_run_end_seconds`, below.
     granularity: op
+    # A RUN MAY START WHILE THE POOL OF ITS FIRST STEP IS BUSY, and wait inside itself. Without this the
+    # daemon holds back a run whose FIRST step's pool is taken or waited for, whatever its priority.
+    # A two-step run starts on its provider's pool and only then joins the line for `sql`, so a few of
+    # those keep the line full and a run that needs only `sql` never starts: on 2026-12-25 seven of
+    # 64 symbology runs at priority 1 got through in 30 minutes, past 40 SEC runs at priority 0. The
+    # nightly returns and the half-hourly metrics are such runs.
+    #
+    # THREE, one below `max_concurrent_runs`: with a run slot free at most three runs can be waiting,
+    # so a pool never holds a run back, and priority decides who starts and which step goes next.
+    # Driven on a toy instance of 1.13.22: 0 of 2 such runs in 46 s without it, both with it.
+    op_granularity_run_buffer: 3
 
 # A RUN THAT HANGS IS ENDED BY DAGSTER, NOT BY SOMEONE NOTICING. A step holds its pool slot until
 # it ends, so one stuck provider call blocks every later run on that pool for as long as nobody
