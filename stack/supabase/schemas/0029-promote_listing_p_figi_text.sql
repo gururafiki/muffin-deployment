@@ -61,8 +61,12 @@ begin
   -- `composite_figi` can be NULL (a listing with no composite), in which case its own FIGI holds —
   -- the edge handler coalesced the same way.
   insert into market.security_identifier (kind_code, value, security_id, source_code)
-  values ('figi', coalesce(v_listing.composite_figi, p_figi), v_security_id, 'openfigi'),
-         ('ticker', upper(v_listing.ticker), v_security_id, 'openfigi')
+  select v.kind_code, v.value, v_security_id, 'openfigi'
+    from (values ('figi', coalesce(v_listing.composite_figi, p_figi)),
+                 -- Only a US line's ticker is a `ticker` (see `promote_share_classes`).
+                 ('ticker', case when v_listing.country_iso2 = 'US' then upper(v_listing.ticker) end)
+         ) v (kind_code, value)
+   where v.value is not null
   on conflict (kind_code, value) do nothing;
 
   if v_listing.provider_symbol is not null then

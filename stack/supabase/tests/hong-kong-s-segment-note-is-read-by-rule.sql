@@ -37,8 +37,8 @@ begin
      is distinct from 'HK' then
     raise exception 'hkex covers Hong Kong and nothing else';
   end if;
-  if (select enabled from market.disclosure_source where code = 'hkex') is distinct from false then
-    raise exception 'hkex must stay disabled until its lane has read a tiny subset live';
+  if (select enabled from market.disclosure_source where code = 'hkex') is distinct from true then
+    raise exception 'hkex is a live source since 2026-12-25 and must be enabled';
   end if;
   -- Without a metric for the statement's own figures, no split has anything to add up to.
   if pg_temp.role_of('concept', 'Revenue') is distinct from 'revenue'

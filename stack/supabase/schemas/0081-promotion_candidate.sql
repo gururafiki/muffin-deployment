@@ -71,4 +71,6 @@ WITH live AS (
            FROM market.security_identifier ti
           WHERE ti.kind_code = 'ticker'::text AND upper(ti.value) = upper(ch.provider_symbol))) AND NOT (EXISTS ( SELECT 1
            FROM market.promotion_probe pp
-          WHERE pp.figi = ch.figi AND pp.outcome <> 'priced'::text AND pp.observed_at > (now() - '90 days'::interval)));
+          WHERE pp.figi = ch.figi AND pp.outcome <> 'priced'::text AND pp.observed_at > (now() - '90 days'::interval))) AND NOT (EXISTS ( SELECT 1
+           FROM market.second_line sl
+          WHERE sl.share_class_figi = ch.share_class_figi));
