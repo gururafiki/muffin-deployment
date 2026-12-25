@@ -99,6 +99,8 @@ QUERIES = [
     # every filing parsed. It is exactly the shape that timed out for anon while answering
     # service_role fine in `fund_sector_weight`, `security_facets` and `price_series`.
     ("stock business lines", "security_segment_current?select=axis,kind,member_code,member_label,concept_name,revenue,operating_income,operating_margin_pct,revenue_share_pct,currency_code,period_ending&security_id=eq.1b68c902-a3dc-4cc9-8574-f431dacfd834&order=revenue.desc.nullslast"),
+    # An insurer's premiums, read for every company: Arch Capital has them, most answer nothing.
+    ("stock premiums", "security_segment_premiums?select=axis,kind,member_code,concept_name,member_label,premiums,reconciled_to,currency_code,period_ending&security_id=eq.645ac755-c1ed-4472-96a7-dea3aff97861&order=premiums.desc.nullslast"),
     ("stock business lines, nested", "security_segment_detail?select=parent_axis,parent_member,member_code,concept_name,revenue,operating_income,share_of_parent_pct,currency_code&security_id=eq.1b68c902-a3dc-4cc9-8574-f431dacfd834&order=revenue.desc.nullslast"),
     # "More from the filing" (2026-12-06): every figure a filing states that no served split shows.
     # Reads the raw table through a window per security, so it is timed like the split it sits under.

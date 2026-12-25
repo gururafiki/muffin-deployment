@@ -22,7 +22,7 @@ WITH stated AS (
             g.reconciled_to,
             max(g.period_ending) FILTER (WHERE g.period_type = 'annual'::text) OVER (PARTITION BY g.security_id, g.source_code, g.axis) AS newest
            FROM market.security_segment_latest g
-          WHERE g.partition_id = 1 AND g.parent_member IS NULL AND (g.period_type = 'annual'::text OR g.period_type = 'instant'::text AND (g.metric_code = ANY (ARRAY['total_assets'::text, 'long_lived_assets'::text, 'goodwill'::text])))
+          WHERE g.partition_id = 1 AND g.parent_member IS NULL AND g.metric_code <> 'premiums'::text AND (g.period_type = 'annual'::text OR g.period_type = 'instant'::text AND (g.metric_code = ANY (ARRAY['total_assets'::text, 'long_lived_assets'::text, 'goodwill'::text])))
         ), pivoted AS (
          SELECT l.security_id,
             l.source_code,
