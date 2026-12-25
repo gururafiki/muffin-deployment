@@ -158,17 +158,20 @@ begin
   -- said healthy, because the rows being written were correct. They were the wrong rows first.
   -- Nothing here could see it, because nothing counted companies.
   --
-  -- `count(distinct security_id)` over `security_segment` measured 486 ms at 1.92M rows, which is
-  -- affordable twice an hour. It is EXACT rather than a `reltuples` estimate because the whole
-  -- point is a small integer (14 against 3,500) where a few percent of error is the entire signal.
+  -- EXACT rather than a `reltuples` estimate, because the whole point is a small integer (14 against
+  -- 3,500) where a few percent of error is the entire signal. EACH COMPANY IS PROBED, not every row
+  -- read: `count(distinct security_id)` took 486 ms at 1.92 M rows and 68-93 s at 5.2 M (2026-12-25),
+  -- against 9 s for the probe with a cold cache and 0.3 s with a warm one. It stays a LATERAL with a
+  -- LIMIT, because the planner turns `exists` into a join over the whole table.
   begin
     insert into market.universe_sample (sampled_at, metric, value)
     select ts, m, v from (
-      select 'segments.companies' as m, count(distinct security_id)::numeric as v
-        from market.security_segment
-       -- A COMPANY WITH A SPLIT, as before 2026-12-06: a company whose only figures are qualified
-       -- (a major customer's revenue, an acquisition's) is not a company with segments.
-       where qualifiers = ''
+      -- A COMPANY WITH A SPLIT, as before 2026-12-06: a company whose only figures are qualified
+      -- (a major customer's revenue, an acquisition's) is not a company with segments.
+      select 'segments.companies' as m, count(*)::numeric as v
+        from market.security s
+       cross join lateral (select 1 from market.security_segment g
+                            where g.security_id = s.security_id and g.qualifiers = '' limit 1) x
       union all
       select 'segments.filings_parsed', count(*)
         from market.security_filing where segments_parsed_at is not null
