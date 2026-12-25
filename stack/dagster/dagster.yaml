@@ -99,11 +99,21 @@ concurrency:
     # stops two runs touching one provider at once, the pacing stops one run bursting. (The pacing
     # used to share the job with the ingest ledger's `provider_budget`, retired 2026-10-04.)
     default_limit: 1
-    granularity: run
+    # A POOL IS HELD BY THE STEP THAT NAMES IT, NOT BY ITS WHOLE RUN (the user, 2026-12-25). With
+    # `run`, a run held the `sql` slot while it downloaded and while it read PDFs: of the 60.7 hours
+    # the slot was taken in the three days to 2026-12-25, 9.9 were database writes. Every lane
+    # queued behind that.
+    #
+    # Driven on a toy instance of 1.13.22 first: three "fetch, then write" runs never overlapped on
+    # either pool, while a step on a third pool ran beside a write. Three things it needs:
+    #   * one pool per provider (muffin-ingest `tests/test_pools.py`): two would now ask at once;
+    #   * run limits that allow for waiting between steps (`SLOT_WAIT_SECONDS` there);
+    #   * `free_slots_after_run_end_seconds`, below.
+    granularity: op
 
-# A RUN THAT HANGS IS ENDED BY DAGSTER, NOT BY SOMEONE NOTICING. With `granularity: run`, a run
-# holds its pool slot until it ends, so one stuck provider call blocks every later run on that pool
-# for as long as nobody looks. Measured in 1.13.22: the monitor's run-timeout check runs for every
+# A RUN THAT HANGS IS ENDED BY DAGSTER, NOT BY SOMEONE NOTICING. A step holds its pool slot until
+# it ends, so one stuck provider call blocks every later run on that pool for as long as nobody
+# looks. Measured in 1.13.22: the monitor's run-timeout check runs for every
 # launcher and terminates through `DefaultRunLauncher.terminate`; only the worker HEALTH check needs
 # launcher support, which `DefaultRunLauncher` lacks, so a run whose process died mid-roll is still
 # the roll's to fail (`muffin-roll-ingest.sh`).
@@ -118,3 +128,8 @@ run_monitoring:
   enabled: true
   start_timeout_seconds: 300
   max_runtime_seconds: 21600
+  # A KILLED RUN GIVES ITS SLOTS BACK. A slot is a row in the event-log database, freed by the run
+  # that claimed it, and a roll kills runs without letting them. Unset, Dagster never frees it:
+  # driven both ways on 1.13.22, the next run on that pool started 25 s after the killed one was
+  # reported failed with this set, and never without it. The daemon looks once a poll (120 s).
+  free_slots_after_run_end_seconds: 60
