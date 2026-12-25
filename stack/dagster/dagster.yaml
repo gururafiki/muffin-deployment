@@ -85,10 +85,24 @@ concurrency:
   # `_core/instance/config.py` rather than inferred from the message, which names `concurrency >
   # runs` while the conflicting key here was `pools`.
   runs:
-    # THREE, and the node is the reason. Each run is a subprocess of the code-location container,
-    # which holds the documents it fetched (up to ~1.3 GB), so the container's 5 GB is the bound. The
+    # FOUR, and the node is the reason. Each run is a subprocess of the code-location container,
+    # which holds the documents it fetched (up to ~1.3 GB), so the container's 5 GB is the bound:
+    # 1.0 GB with three runs started on 2026-12-25, one reading PDFs and two waiting. The
     # per-provider pools below are what actually serialise work; this only caps the total.
-    max_concurrent_runs: 3
+    max_concurrent_runs: 4
+    # A BACKGROUND DRAIN MAY FILL AT MOST TWO OF THE FOUR. A started run keeps its run slot while its
+    # next step waits for a pool, and priority orders only the queue. In the first hour that pools
+    # were held per step (2026-12-25), three CNINFO runs held all three run slots, two of them
+    # waiting ten minutes at a time for the one PDF reader, and 116 runs of higher priority waited
+    # behind them. muffin-ingest puts the tag on every floor run (`lib/priority.py`, `FLOOR_LANE`),
+    # and `dagster_gql.py` on any launch with a negative priority.
+    #
+    # Driven on a toy instance of 1.13.22: without the limit two short runs waited 23 s for a reader
+    # to finish, with it they ran beside it. The tag must be ours: the pools a run needs are stored
+    # as `.dagster/pool/*` tags, which the limit never sees.
+    tag_concurrency_limits:
+      - key: "muffin/background"
+        limit: 2
   pools:
     # A POOL IS A PROVIDER, and this is what replaces the five-minute pg_cron rotation as the
     # guarantee that nothing bursts. Firing resources back to back is what tripped yfinance's rate
