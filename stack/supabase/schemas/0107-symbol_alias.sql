@@ -17,7 +17,12 @@ WITH named AS (
          SELECT i.value,
             i.security_id
            FROM market.security_identifier i
-          WHERE i.kind_code = 'ticker'::text
+          WHERE i.kind_code = ANY (ARRAY['ticker'::text, 'former_ticker'::text])
+        UNION
+         SELECT m.dropped_symbol,
+            m.kept_id
+           FROM market.security_merge m
+          WHERE m.dropped_symbol IS NOT NULL
         )
  SELECT n.symbol,
     min(n.security_id::text)::uuid AS security_id,
