@@ -1,4 +1,4 @@
--- A REGULATOR COUNTS WHILE THE COMPANY STILL FILES WITH IT (migration 20261226200200).
+-- A REGULATOR COUNTS WHILE THE COMPANY STILL FILES WITH IT (migration 20261226230500).
 --
 -- THE FIXTURE MAKES THE RULES DISAGREE. Every company holds an SEC registration and an annual report
 -- under it; only the report's age and the second regulator differ:
