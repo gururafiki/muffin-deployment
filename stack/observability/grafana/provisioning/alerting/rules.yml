@@ -777,6 +777,46 @@ groups:
     annotations:
       summary: "{{ $values.B }} Dagster run(s) failed in the last 6 hours"
       description: "Read the failed run's reason in the Dagster UI, or with `scripts/run_events.py` from the muffin-dagster-operations skill (STEP_FAILURE or ENGINE_EVENT; a run the monitor ended has its reason on PIPELINE_FAILURE). The Pipeline dashboard's 'Failed or cancelled Dagster runs' lists them with their `muffin/reason` and partition tags. A run a roll killed is failed by the roll on purpose, and reads as a failure here too: rolls avoid the run windows (00:00-02:15, 03:00, 03:30-06:00 UTC) for that reason. The alert clears six hours after the newest failure."
+  - uid: muffin-dagster-tick-failing
+    title: A Dagster sensor or schedule only fails
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: muffin-dagster
+      model:
+        refId: A
+        format: table
+        rawQuery: true
+        rawSql: "-- A SENSOR OR SCHEDULE WHOSE EVERY EVALUATION FAILED FOR 60 HOURS. A failed tick launches no\n-- run, so 'A Dagster run failed' cannot see it, and the lane behind it simply finds nothing to do:\n-- `new_nport_filings` failed on 34 of 40 ticks from 2026-12-16 (SEC's search refused one request in\n-- 70, and one refusal ended the tick) and it was found ten days later by accident. 60 hours holds\n-- two ticks of a daily schedule. One success or skip in the window clears it, so a sensor that\n-- fails now and then never fires. Replayed over 12-14..12-26: that sensor alone, on 7 of 13 days.\nselect count(*)::float8 as value\n  from (select selector_id\n          from job_ticks\n         where \"timestamp\" > (now() at time zone 'utc') - interval '60 hours'\n         group by selector_id\n        having count(*) filter (where status = 'FAILURE') >= 2\n           and count(*) filter (where status in ('SUCCESS', 'SKIPPED')) = 0) failing"
+    - refId: B
+      datasourceUid: __expr__
+      model:
+        refId: B
+        type: reduce
+        reducer: last
+        expression: A
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        refId: C
+        type: threshold
+        expression: B
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 0
+    noDataState: Alerting
+    execErrState: Alerting
+    for: 15m
+    labels:
+      muffin: pipeline
+    annotations:
+      summary: "{{ $values.B }} Dagster sensor(s) or schedule(s) have only failed for 60 hours"
+      description: "The Automation page of the Dagster UI shows which, and each failed tick's error. Or join `job_ticks` to `instigators` on `selector_id` in the `dagster` database: the name is `instigator_body::json->'origin'->>'job_name'`, the error is in `tick_body`. What the sensor would have launched is not running until it is fixed."
   - uid: muffin-dagster-check-regressed
     title: A Dagster asset check started failing
     condition: C
