@@ -16,7 +16,8 @@
 -- within a quarter of its revenue, 85,652 m, and once the reader looked further for a list of what the
 -- revenue is made of, that was it. `by nature` heads such a list, so the rule for expenses has to start
 -- at the same word: of two kinds a heading names, the later one counts. Brazil's reports all have a note
--- of `Despesas por natureza`, so the same row goes in for them before their first reading.
+-- of `Despesas por natureza` and are read by the same reader, so the same row goes in for them, and the
+-- 270 read since 17:07 that day are read again (version 2).
 --
 -- MEASURED over every stored report, read by both versions: the figures are in the pull request.
 --
@@ -30,3 +31,4 @@ on conflict (regulator, rule, pattern) do update
    set role = excluded.role, priority = excluded.priority, note = excluded.note;
 
 update market.segment_parser set version = 5 where regulator = 'hkex' and version < 5;
+update market.segment_parser set version = 2 where regulator = 'cvm' and version < 2;
