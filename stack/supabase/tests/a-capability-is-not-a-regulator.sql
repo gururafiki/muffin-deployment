@@ -33,7 +33,7 @@ on conflict (security_id) do nothing;
 -- A FILER ID IS HELD ONCE ITS REGULATOR HAS THE COMPANY'S ANNUAL ACCOUNTS (migration
 -- 20261126190000): the US filer files a 10-K. tests/a-filer-id-alone-is-not-held.sql proves the rule.
 insert into market.security_filing (security_id, accession_number, filing_date, report_type, source_code)
-values ('00000000-0000-0000-0000-000000016301', 'T163-10K', '2026-02-01', '10-K', 'sec-submissions')
+values ('00000000-0000-0000-0000-000000016301', 'T163-10K', current_date - 200, '10-K', 'sec-submissions')
 on conflict do nothing;
 
 -- `coverage_current` reads `security_facets`, which is MATERIALIZED — rows inserted in this

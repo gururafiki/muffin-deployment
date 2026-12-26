@@ -32,11 +32,11 @@ insert into market.security_filer (security_id, source_code, filer_id) values
   ('00000000-0000-0000-0000-00000002611d', 'dart', '02611004')
 on conflict do nothing;
 insert into market.security_filing (security_id, accession_number, filing_date, report_type, source_code) values
-  ('00000000-0000-0000-0000-00000002611a', 'T261-a', '2026-05-01', '10-Q', 'sec-submissions'),
-  ('00000000-0000-0000-0000-00000002611b', 'T261-b', '2026-05-01', '6-K', 'sec-submissions'),
-  ('00000000-0000-0000-0000-00000002611c', 'T261-c', '2026-04-01', '20-F', 'sec-submissions'),
-  ('00000000-0000-0000-0000-00000002611d', 'T261-d', '2026-03-15', '사업보고서', 'dart'),
-  ('00000000-0000-0000-0000-00000002611e', 'T261-e', '2026-04-01', '10-K/A', 'sec-submissions')
+  ('00000000-0000-0000-0000-00000002611a', 'T261-a', current_date - 200, '10-Q', 'sec-submissions'),
+  ('00000000-0000-0000-0000-00000002611b', 'T261-b', current_date - 200, '6-K', 'sec-submissions'),
+  ('00000000-0000-0000-0000-00000002611c', 'T261-c', current_date - 200, '20-F', 'sec-submissions'),
+  ('00000000-0000-0000-0000-00000002611d', 'T261-d', current_date - 200, '사업보고서', 'dart'),
+  ('00000000-0000-0000-0000-00000002611e', 'T261-e', current_date - 200, '10-K/A', 'sec-submissions')
 on conflict do nothing;
 
 do $$
