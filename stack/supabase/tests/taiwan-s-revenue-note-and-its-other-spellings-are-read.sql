@@ -12,10 +12,10 @@ do $$
 declare
   label text;
 begin
-  -- The mirror holds 4 headings, 8 labels and 1 member rule: a stale pattern left beside its
-  -- replacement makes 14 or more.
-  if (select count(*) from market.segment_note_rule where regulator = 'mops') <> 13 then
-    raise exception 'mops must hold the 13 rules its mirror holds, not %',
+  -- The mirror holds 4 headings, 9 labels and 1 member rule: a stale pattern left beside its
+  -- replacement makes 15 or more.
+  if (select count(*) from market.segment_note_rule where regulator = 'mops') <> 14 then
+    raise exception 'mops must hold the 14 rules its mirror holds, not %',
       (select count(*) from market.segment_note_rule where regulator = 'mops');
   end if;
 
