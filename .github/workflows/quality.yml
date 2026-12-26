@@ -1228,7 +1228,7 @@ jobs:
       - name: Install ansible-core + pinned collections
         run: |
           pip install ansible-core
-          ansible-galaxy collection install -r ansible/requirements.yml
+          .github/scripts/install_collections.sh
       - name: Syntax check
         # Warns about the missing inventory (manager/workers resolve at deploy
         # time from the cloud.terraform dynamic inventory) and still exits 0 —
