@@ -22,14 +22,15 @@ begin
   end if;
 
   foreach place in array array['Tyskland', 'Storbritannien', 'Nederländerna', 'Allemagne', 'Reino Unido', 'Regno Unito',
-                               'Verenigde Staten', 'Côte d’Ivoire', 'Puola', 'poland'] loop
+                               'Verenigde Staten', 'Côte d’Ivoire', 'Puola', 'poland', 'US', 'Paesi UE', 'Altri Paesi',
+                               'Mellanöstern och Afrika', 'The Netherlands', 'Pohjois-Amerikka', 'LARMEA'] loop
     if not exists (select 1 from market.segment_note_rule
                     where regulator = 'esef' and rule = 'revenue_member' and role = 'geography' and place ~ pattern) then
       raise exception '% must be a place in a revenue note', place;
     end if;
   end loop;
   -- A name alone. `Jordan Brand` and `Turkey products` are no countries.
-  foreach place in array array['Jordan Brand', 'Turkey products', 'Övriga', 'Stone Island'] loop
+  foreach place in array array['Jordan Brand', 'Turkey products', 'Övriga', 'Stone Island', 'Usage fees', 'Other'] loop
     if exists (select 1 from market.segment_note_rule
                 where regulator = 'esef' and rule = 'revenue_member' and place ~ pattern) then
       raise exception '% is no country', place;
