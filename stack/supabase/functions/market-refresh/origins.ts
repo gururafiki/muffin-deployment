@@ -175,3 +175,13 @@ export const mops = () => origin('MOPS_BASE_URL', 'https://doc.twse.com.tw')
  * is.
  */
 export const hkex = () => origin('HKEX_BASE_URL', 'https://www1.hkexnews.hk')
+
+/**
+ * `dados.cvm.gov.br` — CVM, Brazil's securities regulator: its open lists of companies and of yearly
+ * statements; muffin-ingest's Brazil segment lane. Listed for `http-cache-covers-every-provider`, as
+ * EDINET is.
+ */
+export const cvm = () => origin('CVM_BASE_URL', 'https://dados.cvm.gov.br')
+
+/** `www.rad.cvm.gov.br` — CVM's filing system, which serves the statements those lists name. */
+export const cvmDocs = () => origin('CVM_DOCS_BASE_URL', 'https://www.rad.cvm.gov.br')

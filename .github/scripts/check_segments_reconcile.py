@@ -83,7 +83,17 @@ MIN_BAND_SPLITS = 200
 #: Each regulator is sampled on its own, so the lane draining hardest cannot be the whole sample.
 #: Japan and Taiwan joined on 2026-12-24, weeks after their lanes: 2,068 splits re-checked on two
 #: draws, none served over its target. `main` fails when an enabled regulator is missing here.
-SAMPLE_SOURCES = ("sec-segments", "cninfo", "dart", "nse", "xbrl-org", "edinet", "mops", "hkex")
+SAMPLE_SOURCES = (
+    "sec-segments",
+    "cninfo",
+    "dart",
+    "nse",
+    "xbrl-org",
+    "edinet",
+    "mops",
+    "hkex",
+    "cvm",
+)
 #: The regulator each segment source is filed under in `market.security_filer`.
 FILER_SOURCE = {
     "sec-segments": "sec",
@@ -94,6 +104,7 @@ FILER_SOURCE = {
     "edinet": "edinet",
     "mops": "mops",
     "hkex": "hkex",
+    "cvm": "cvm",
 }
 #: SEC's draw is larger, because its over-coverage is clustered: over the whole table on 2026-12-24
 #: it was 1.35% of 44,356 splits of 2016-2019, as on 2026-11-21, but held by 185 companies. A draw
