@@ -1,6 +1,7 @@
 -- A Taiwanese bank's net revenue is its total income, and a single company's report is read
--- (migration 20261226200300). The tables themselves are proven in muffin-ingest, against the mirror of
--- these rows and seven captured reports. Here: how each label reads, and that nothing else changed.
+-- (migration 20261226230200). The tables themselves are proven in muffin-ingest, against the mirror of
+-- these rows and seven captured reports. Here: how each label reads, that nothing else changed, and
+-- that the companies whose reading changed are read again, once.
 
 \set ON_ERROR_STOP on
 
@@ -49,6 +50,48 @@ begin
   if exists (select 1 from market.segment_note_rule where regulator = 'mops' and rule = 'label'
               group by priority having count(*) > 1) then
     raise exception 'two mops label patterns share a priority';
+  end if;
+end $$;
+
+-- Three reports of a listed company, one never read and one filed elsewhere under the same name
+-- pattern; and one of a company that reads the same.
+insert into market.security_type (code, name) values ('equity','Equity') on conflict do nothing;
+insert into market.security (security_id, name, security_type_code) values
+  ('00000000-0000-0000-0000-0000000ee001', 'EE01', 'equity') on conflict (security_id) do nothing;
+insert into market.security_filing
+  (security_id, accession_number, source_code, segments_parsed_at, segments_parser_version,
+   report_type, report_date)
+select '00000000-0000-0000-0000-0000000ee001', acc, 'sec-submissions', now(), version, form,
+       '2025-12-31'::date
+  from (values ('202504_1210_AI1.pdf', 3, 'AI1'), ('202404_1210_AI2.pdf', 3, 'AI2'),
+               ('202304_1210_AI1.pdf', 0, 'AI1'), ('202504_1210_10K.pdf', 21, '10-K'),
+               ('202504_0000_AI1.pdf', 3, 'AI1')) v(acc, version, form);
+delete from market.one_shot where key = 'mops-names-and-regions-2026-12-26';
+\i stack/supabase/migrations/20261226230200_taiwan_s_banks_and_single_companies_are_read.sql
+do $$
+declare
+  got text;
+begin
+  select string_agg(accession_number, ',' order by accession_number collate "C") into got
+    from market.security_filing
+   where security_id = '00000000-0000-0000-0000-0000000ee001' and segments_parser_version = 0;
+  if got is distinct from
+     '202304_1210_AI1.pdf,202404_1210_AI2.pdf,202504_1210_AI1.pdf' then
+    raise exception 'the wrong Taiwanese reports are read again: %', got;
+  end if;
+  if (select reason from market.one_shot where key = 'mops-names-and-regions-2026-12-26')
+     is distinct from 're-queued 2 reports of the companies whose reading changed' then
+    raise exception 'the re-queue counted wrongly';
+  end if;
+end $$;
+update market.security_filing set segments_parser_version = 3
+ where security_id = '00000000-0000-0000-0000-0000000ee001';
+\i stack/supabase/migrations/20261226230200_taiwan_s_banks_and_single_companies_are_read.sql
+do $$
+begin
+  if exists (select 1 from market.security_filing where segments_parser_version = 0
+              and security_id = '00000000-0000-0000-0000-0000000ee001') then
+    raise exception 'the reports were queued twice';
   end if;
 end $$;
 
