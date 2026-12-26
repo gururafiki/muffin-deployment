@@ -38,6 +38,9 @@ begin
      is distinct from 'BR' then
     raise exception 'cvm covers Brazil and nothing else';
   end if;
+  if (select enabled from market.disclosure_source where code = 'cvm') is distinct from true then
+    raise exception 'cvm is a live source since 2026-12-26 and must be enabled';
+  end if;
   -- THE LICENCE IS PART OF THE DECISION: the source must be named wherever its data is shown.
   if (select note from market.disclosure_source where code = 'cvm') not like '%ODbL%' then
     raise exception 'the cvm source must state its licence';
