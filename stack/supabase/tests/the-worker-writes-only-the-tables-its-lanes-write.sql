@@ -46,7 +46,7 @@ begin
   foreach t in array array[
     'segment_parser', 'segment_axis', 'segment_member', 'segment_member_class', 'segment_concept',
     'segment_alias', 'xbrl_concept', 'disclosure_source', 'disclosure_coverage', 'filing_form',
-    'segment_total_concept', 'segment_note_rule'] loop
+    'segment_total_concept', 'segment_note_rule', 'filer_ticker'] loop
     if has_table_privilege('ingest_rw', 'market.' || t, 'insert')
        or has_table_privilege('ingest_rw', 'market.' || t, 'update')
        or has_table_privilege('ingest_rw', 'market.' || t, 'delete') then
