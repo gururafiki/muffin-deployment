@@ -34,6 +34,7 @@ AS $function$
     ('security_share_stats',      'line',  array['as_of']),
     ('security_estimate',         'line',  array['as_of']),
     ('currency_repair',           'line',  array['repaired_at']),
+    ('security_share_unit',       'line',  array['source_code']),
     ('security_identifier',       'own',   array[]::text[]),
     ('security_provider_symbol',  'own',   array[]::text[]),
     ('fund_holding',              'own',   array[]::text[]),

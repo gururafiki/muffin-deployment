@@ -22,15 +22,34 @@ begin
          st.fiscal_year,
          st.fiscal_period,
          st.as_of,
-         -- WHAT ONE SHARE OF THIS STATEMENT IS TODAY: the splits since the day its figures were stated.
+         coalesce(st.share_basis, st.as_of::date) as share_basis,
+         1::numeric as share_factor,
+         -- What the share count should come to: a count stated in thousands is a thousand times off it.
          case when st.statement = 'income'
-              then market.share_split_factor(st.security_id, coalesce(st.share_basis, st.as_of::date))
-              else 1 end as share_factor,
+              then market.statement_figure(st.source_code, st.data, array['net_income']) end as net_income,
+         case when st.statement = 'income'
+              then market.statement_figure(st.source_code, st.data, array['eps_diluted', 'eps_basic']) end as eps,
          st.data
     from market.security_statement st
    where st.derived_at is null
    order by st.as_of
    limit p_limit;
+
+  -- WHAT ONE SHARE OF EACH STATEMENT IS ON THE LINE WE PRICE, TODAY. First what a share is: one unit of
+  -- the priced line may stand for several of the shares the company reports (migration
+  -- 20261227230000). Then the splits since the day the figures were stated. A receipt's own
+  -- "split" is a change of how many shares it stands for, which the first already says.
+  perform market.learn_share_units(array(select distinct security_id from _src where statement = 'income'));
+  update _src src
+     set share_factor = market.share_split_factor(src.security_id, src.share_basis,
+           -- Yahoo states its figures per receipt, so a change of the receipt is one for them.
+           src.source_code <> 'yfinance'
+           and exists (select 1 from market.security_share_unit u
+                        where u.security_id = src.security_id and u.source_code = src.source_code))
+         / coalesce((select u.shares_per_unit from market.security_share_unit u
+                      where u.security_id = src.security_id and u.source_code = src.source_code
+                        and (u.applies_from is null or src.period_ending >= u.applies_from)), 1)
+   where src.statement = 'income';
 
   create temporary table _touched on commit drop as
   with ins as (
@@ -49,7 +68,8 @@ begin
       -- with one until it is restated (migration 20261227200000).
       case m.share_count_power
         when -1 then round(f.sign * (src.data ->> f.field)::numeric / src.share_factor, 6)
-        when  1 then round(f.sign * (src.data ->> f.field)::numeric * src.share_factor)
+        when  1 then round(f.sign * market.counted_shares((src.data ->> f.field)::numeric, src.net_income, src.eps)
+                           * src.share_factor)
         else f.sign * (src.data ->> f.field)::numeric end,
       src.currency,
       src.source_code,
