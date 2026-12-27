@@ -58,7 +58,7 @@ def main() -> int:
         try:
             d = json.loads(line)
             name = d["Name"]
-            # STRIPPED TO THE SERVICE. `muffin_openbb-api.1.abc123` -> `muffin_openbb-api`: the
+            # STRIPPED TO THE SERVICE. `muffin_openbb-mcp.1.abc123` -> `muffin_openbb-mcp`: the
             # slot and task id change on every redeploy, so keeping them would start a brand-new
             # series each deploy and a memory graph would reset to zero instead of showing a leak.
             svc = name.split(".")[0] if name.startswith("muffin_") else name

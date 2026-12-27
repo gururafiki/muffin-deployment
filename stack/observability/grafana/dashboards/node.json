@@ -18,7 +18,7 @@
   {
    "type": "timeseries",
    "title": "Memory used, as a share of each container's OWN limit",
-   "description": "THE PANEL THAT MATTERS. '1.4 GB' means nothing until you know the ceiling is 1.5 GB and not 4 GB. openbb-api was OOM-killed at its 1 GB limit by ONE exploratory request \u2014 `Exited (137)`, ~15s of every market tool down, host memory fine throughout. From `docker stats` via node-exporter's textfile collector, once a minute: cAdvisor cannot identify a container on this node (containerd image store \u2014 see the stack file).",
+   "description": "THE PANEL THAT MATTERS. '1.4 GB' means nothing until you know the ceiling is 1.5 GB and not 4 GB. a service was once OOM-killed at its 1 GB limit by ONE exploratory request \u2014 `Exited (137)`, ~15s of every market tool down, host memory fine throughout. From `docker stats` via node-exporter's textfile collector, once a minute: cAdvisor cannot identify a container on this node (containerd image store \u2014 see the stack file).",
    "gridPos": {
     "h": 9,
     "w": 24,

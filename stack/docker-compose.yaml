@@ -1026,9 +1026,8 @@ services:
   # INGESTION. Three services from ONE image, differing only by `command`: one build, one pull, and
   # one thing to keep on a node whose ROOT filesystem is the scarce resource.
   #
-  # Nothing routes through here yet. The edge function still ingests everything; these stand the
-  # orchestrator up so families can be cut over one at a time, each behind its own migration. See
-  # docs/superpowers/specs/2026-09-09-ingestion-rework-design.md in the umbrella.
+  # Everything that writes market data runs here (design: the umbrella's
+  # docs/superpowers/specs/2026-09-09-ingestion-rework-design.md).
   # ---------------------------------------------------------------------------------------------
 
   # The code location: a gRPC server holding the assets. Kept separate from the daemon and the
@@ -1069,9 +1068,8 @@ services:
       # `acme_email` is reused rather than adding a secret: it is already this deployment's
       # operator contact (Let's Encrypt expiry notices), which is exactly what SEC is asking for.
       MUFFIN_USER_AGENT: "muffin-market/1.0 ({{ acme_email }})"
-      # Providers, through the cache, exactly as the edge function reaches them. Every default in
-      # `settings.py` is the REAL origin, so removing the cache degrades nothing — except DART,
-      # which Deno could not reach at all and which is documented as the one exception.
+      # Providers, through the cache. Every default in `settings.py` is the REAL origin, so removing
+      # the cache degrades nothing.
       HTTP_CACHE_URL: "http://http-cache:8080"
       OPENFIGI_API_KEY: "{{ openfigi_api_key | default('') }}"
       TIINGO_TOKEN: "{{ tiingo_token | default('') }}"

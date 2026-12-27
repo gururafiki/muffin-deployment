@@ -15,11 +15,6 @@ was missing -- never by CI, a deploy, or a query returning an error.
   * Those same four rendered as plain numbers in both `x facet` tables, because the gauge colouring
     is a `byRegexp` override that listed facet names and did not know about them.
 
-  * `Segment facts written per run` hardcodes the resources it plots. When Korea/DART was added,
-    the panel would have kept drawing a healthy SEC line while the two new resources did nothing --
-    a throughput chart that silently omits a regulator is worse than one that is missing, because
-    the line that IS drawn reads as the whole story.
-
 Each is the same shape: a piece of config that ENUMERATES something, silently going stale when the
 thing it enumerates grows. The fix in the dashboard is to stop enumerating; the fix here is to fail
 when an enumeration falls behind.
@@ -41,15 +36,6 @@ EXHAUSTIVE = {
 NOT_A_FACET = {'country', 'sector name', 'securities', 'segment capable', 'facet', 'have',
                'missing', 'sector', 'industry name', 'bucket'}
 
-# Panels that plot a HARDCODED list of edge resources, and the tables whose writers they must
-# cover. Keyed on the dashboard, like EXHAUSTIVE, so renaming a panel elsewhere cannot exempt this one.
-#
-# EMPTY SINCE 2026-11-16: the one panel it covered, the Business lines throughput, plots every
-# Dagster asset named `<regulator>_segment` from Dagster's own `asset_keys`, so it enumerates
-# nothing and cannot fall behind. That is the fix this file recommends; the check stays for the
-# next panel that has to list edge resources.
-THROUGHPUT: dict[tuple[str, str], tuple[str, ...]] = {}
-INDEX_TS = pathlib.Path('stack/supabase/functions/market-refresh/index.ts')
 SCHEMAS = pathlib.Path('stack/supabase/schemas')
 
 
@@ -80,28 +66,6 @@ def facet_columns() -> list[str]:
     return cols
 
 
-def segment_writing_resources(tables: tuple[str, ...]) -> dict[str, str]:
-    """Resources whose handler writes one of `tables`, READ FROM index.ts rather than listed here.
-
-    A hardcoded list in this file would be the very thing it guards against. The handlers are
-    delimited exactly as `logic-check.ts` delimits them -- `resource === X_RESOURCE` -- and the
-    constant is resolved to its string literal, because the panel plots the name and the code
-    carries the identifier."""
-    src = INDEX_TS.read_text()
-    names = dict(re.findall(r"const\s+([A-Z_]+_RESOURCE)\s*=\s*'([a-z][a-z0-9-]*)'", src))
-    marks = [(m.start(), m.group(1)) for m in re.finditer(r'resource === ([A-Z_]+_RESOURCE)', src)]
-    found: dict[str, str] = {}
-    for i, (pos, const) in enumerate(marks):
-        end = marks[i + 1][0] if i + 1 < len(marks) else len(src)
-        body = src[pos:end]
-        for table in tables:
-            if f".from('{table}')" in body and '.upsert(' in body:
-                if const in names:
-                    found[names[const]] = const
-                break
-    return found
-
-
 def safe_match(rx: str, value: str) -> bool:
     try:
         return re.search(rx, value) is not None
@@ -127,7 +91,6 @@ def panels(dash: dict):
             yield sub
 
 
-checked_throughput: set[tuple[str, str]] = set()
 
 for path in sorted(DASH.glob('*.json')):
     dash = json.loads(path.read_text())
@@ -166,18 +129,6 @@ for path in sorted(DASH.glob('*.json')):
         # the only way a stalled resource shows up. A resource MISSING from the list is the same
         # defect one level out: the panel keeps drawing a healthy line for the resources it does
         # know about, so the gap reads as "everything is fine" rather than as no data.
-        if (title, name) in THROUGHPUT:
-            checked_throughput.add((title, name))
-            blob = ' '.join(sqls)
-            expected = segment_writing_resources(THROUGHPUT[(title, name)])
-            absent = sorted(r for r in expected if f"'{r}'" not in blob)
-            if absent:
-                failures.append(
-                    f"{path.name}: panel {name!r} plots a hardcoded resource list that omits "
-                    f"{', '.join(absent)}. Those handlers write "
-                    f"{'/'.join(THROUGHPUT[(title, name)])}, so their throughput would be invisible "
-                    f"while the panel kept drawing a healthy line for the others.")
-
         # ── 4. every percentage column must be coloured ────────────────────────────────────────
         if p.get('type') != 'table':
             continue
@@ -201,27 +152,12 @@ for path in sorted(DASH.glob('*.json')):
                             f"enumerates names and has gone stale.")
 
 
-# A KEY THAT MATCHES NO PANEL IS A CHECK THAT CAN NEVER FIRE, and it reads exactly like a passing
-# one. The first version of this named the dashboard 'Muffin — Segments'; it is 'Muffin — Business
-# lines', so every assertion above would have been skipped silently.
-for key in THROUGHPUT:
-    if key not in checked_throughput:
-        failures.append(
-            f"THROUGHPUT names {key!r}, which matches no panel — the check would never run. "
-            f"Fix the dashboard title or the panel name.")
-
-# THE PER-REGULATOR BACKLOG RULE THAT STOOD HERE LEFT WITH THE EDGE'S SEGMENT QUEUES (Phase 6 step
-# 9, 2026-11-20). The segment panels read the Dagster lanes' checks now, labelled by the check's
-# own name, so a regulator cannot be left out of a hand-written list: there is none.
-
 if failures:
-
     for f in failures:
         print(f"::error::{f}")
     sys.exit(1)
 
 n = sum(1 for path in DASH.glob('*.json') for _ in panels(json.loads(path.read_text())))
 print(f"checked {n} panels across {len(list(DASH.glob('*.json')))} dashboards; "
-      f"no duplicate aliases, no stale facet enumeration, no uncoloured percentage, "
-      f"{len(THROUGHPUT)} hardcoded throughput list(s) complete")
+      f"no duplicate aliases, no stale facet enumeration, no uncoloured percentage")
 

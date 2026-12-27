@@ -791,7 +791,7 @@
   {
    "type": "timeseries",
    "title": "Equities with no sector at all",
-   "description": "Equities that reach no sector. TYPED TO EQUITY ON PURPOSE: untyped, this bucket reads 16,401 \u2014 but 15,159 of those are BONDS, which arrive from an N-PORT filing and will never carry a sector. One flat definition reports most of the universe permanently broken for a facet that can never apply, and the number gets ignored within a week.\n\nShould trend DOWN as security-industries and security-profiles drain. Flat with a non-zero value means a backlog is stalled, or is draining by MARKING rather than by working.\n\nWHOLE UNIVERSE \u2014 not filtered by the country/sector variables above.",
+   "description": "Equities that reach no sector. TYPED TO EQUITY ON PURPOSE: untyped, this bucket reads 16,401 \u2014 but 15,159 of those are BONDS, which arrive from an N-PORT filing and will never carry a sector. One flat definition reports most of the universe permanently broken for a facet that can never apply, and the number gets ignored within a week.\n\nThe rest are companies Yahoo names no sector for. A jump means new companies arrived that the company lane has not reached yet.\n\nWHOLE UNIVERSE \u2014 not filtered by the country/sector variables above.",
    "datasource": {
     "type": "postgres",
     "uid": "muffin-postgres"

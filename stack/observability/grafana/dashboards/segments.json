@@ -423,7 +423,7 @@
   },
   {
    "type": "timeseries",
-   "title": "Segment spine refresh \u2014 milliseconds (pg_cron, 300 s bound)",
+   "title": "Business-lines table: time per update",
    "description": "Recorded by market.update_segment_spine() itself: each update writes the companies whose figures changed (Dagster job serving_tables, hourly). Until 2026-12-27 this was a rebuild of every company, 118 s on average and growing. A gap in this line is an update that did not run.",
    "gridPos": {
     "h": 9,

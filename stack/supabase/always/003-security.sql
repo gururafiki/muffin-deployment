@@ -57,7 +57,7 @@ grant select                    on public.research_shares to anon, authenticated
 grant insert, update, delete    on public.research_shares to authenticated;
 grant all                       on public.user_backups    to authenticated;
 
--- service_role is the trusted server-side identity (edge functions). It keeps full
+-- service_role is the trusted server-side identity (scripts and checks). It keeps full
 -- access — it is never handed to a browser.
 grant all on all tables    in schema public to service_role;
 grant all on all sequences in schema public to service_role;
