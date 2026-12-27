@@ -60,9 +60,9 @@ select ('00000000-0000-0000-0000-' || lpad((145000 + i)::text, 12, '0'))::uuid,
   from generate_series(1, 60) i, generate_series(1, 8) m, generate_series(2023, 2025) y
 on conflict do nothing;
 
--- The spine is a materialized view: rows inserted above are invisible to the function until it
+-- The spine holds a copy: rows inserted above are invisible to the function until it
 -- is rebuilt (the non-concurrent form, which a transaction allows).
-refresh materialized view market.security_segment_spine;
+select from market.rebuild_segment_spine();
 
 -- THE PLAN MUST COME FROM THIS FIXTURE, NOT FROM WHAT AUTOVACUUM LAST SAW. Without statistics of its
 -- own the planner chose by whatever earlier tests had left behind: on a fresh database the right

@@ -54,8 +54,8 @@ insert into market.security_segment
   ('00000000-0000-0000-0000-000020112912','edinet:報告セグメント','edinet:T2911法人部門','total_income','annual',date '2026-03-31',80,'JPY',1,'edinet','R-2026',100)
 on conflict do nothing;
 
--- The spine is a materialized view: rebuilt after the fixture, non-concurrently inside the test.
-refresh materialized view market.security_segment_spine;
+-- The table is written by its functions: rebuilt after the fixture.
+select from market.rebuild_segment_spine();
 
 do $$
 declare
