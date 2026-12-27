@@ -35,7 +35,7 @@ WITH sector_weight AS MATERIALIZED (
     ind.name AS industry,
     h.weight,
     h.fund_symbol,
-    s.market_cap,
+    COALESCE(f.market_cap, s.market_cap) AS market_cap,
     s.currency_code,
     h.market_value,
     h.as_of
@@ -43,6 +43,7 @@ WITH sector_weight AS MATERIALIZED (
      JOIN market.taxonomy_node tn ON tn.node_id = st.node_id AND tn.taxonomy_id = 'muffin'::text AND tn.level = 1
      JOIN market.data_source ds ON ds.code = st.source_code
      JOIN market.security s ON s.security_id = st.security_id
+     LEFT JOIN market.security_fundamentals f ON f.security_id = s.security_id
      LEFT JOIN market.symbol_security sym ON sym.security_id = s.security_id
      LEFT JOIN industry ind ON ind.security_id = s.security_id AND ind.parent_id = tn.node_id
      LEFT JOIN sector_weight h ON h.security_id = s.security_id AND h.represents_code = tn.code
