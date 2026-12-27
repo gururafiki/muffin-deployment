@@ -48,6 +48,18 @@ begin
   if got is not null then
     raise exception 'each added tag must be read, and below its line''s own: %', got;
   end if;
+
+  -- Total debt counts what falls due this year, so every name for the long-term part goes before it
+  -- (20261227180000).
+  select string_agg(concept, ' > ' order by priority desc) into got
+    from (select concept, priority from market.xbrl_concept
+           where metric_code = 'long_term_debt' and taxonomy = 'us-gaap'
+          union all select concept, priority from market.xbrl_fact_concept
+           where metric_code = 'long_term_debt' and taxonomy = 'us-gaap') d;
+  if got is distinct from 'LongTermDebtNoncurrent > LongTermDebtAndCapitalLeaseObligations'
+                          || ' > LongTermNotesPayable > LongTermDebt' then
+    raise exception 'long-term debt is read in this order: %', got;
+  end if;
   raise notice 'ok  a line''s other names rank below its own';
 end $$;
 
