@@ -5,182 +5,6 @@ groups:
   folder: Muffin
   interval: 10m
   rules:
-  - uid: muffin-resource-stalled
-    title: A refresh resource has stopped succeeding
-    condition: C
-    data:
-    - refId: A
-      relativeTimeRange:
-        from: 600
-        to: 0
-      datasourceUid: muffin-postgres
-      model:
-        refId: A
-        format: table
-        rawQuery: true
-        rawSql: "-- LATE BY ITS OWN SCHEDULE, and not scheduled at all is not late.\n--\n-- Two exemptions, and the FIRST DRAFT OF THIS RULE HAD ONLY ONE \u2014 measured against production\n-- before shipping, it reported NINE resources rather than the one it was replacing, because a flat\n-- eight-hour threshold cannot tell a long TTL from a dying worker. `sec-cik-map` and `in-symbols`\n-- have 720-hour TTLs and `instrument-profile` 168; they are supposed to be quiet.\n--\n--   1. `scheduled` \u2014 a retired resource keeps its history for the 30 days `resource_health` looks\n--      back over, so it goes on looking stalled long after it was correctly switched off.\n--      `security-eps-history` was removed from the cron by migration 138 and has been reported\n--      broken ever since, sitting in the same list as resources that really had stopped.\n--   2. its OWN TTL, times 2.5 \u2014 two whole cycles missed before anyone is woken. These were the\n--      constants of `check_resource_health.py` (STALE_AFTER_HOURS 12, TTL_CYCLES_BEFORE_STALE 2.5)\n--      until market-verify narrowed to Dagster data on 2026-11-08; this rule is now the only\n--      judge of an edge resource that has stopped.\n--\n-- `last_worked` counts only `ok and not skipped`: a killed worker holds the in-flight lock for ~2\n-- minutes, so poking a dead resource returns a skip that would refresh the timestamp.\n-- INVESTIGATING AN ALERT MUST NOT BE ABLE TO CLEAR IT.\nselect count(*)::float8 as value\n  from market.resource_health\n where scheduled\n   -- COLD START: a resource recorded for an hour cannot have been broken for twelve.\n   and first_seen < now() - interval '12 hours'\n   and (\n         -- HAS NEVER DONE WORK \u2014 but only once we have watched it for long enough to say so.\n         -- `fund-holdings` has a 30-day TTL against quarterly filings and `refresh_run` holds 13\n         -- days, so \"never worked\" is exactly what it should read; flagging it says more about the\n         -- length of our history than about the resource. This clause was missing from the first\n         -- draft and production said so.\n         (last_worked is null\n          and first_seen < now() - make_interval(hours => greatest(12, coalesce(ttl_hours, 0) * 2.5)::int))\n         -- OR IT HAS WORKED, AND NOT RECENTLY ENOUGH FOR ITS OWN SCHEDULE.\n         or last_worked < now() - make_interval(hours => greatest(12, coalesce(ttl_hours, 0) * 2.5)::int)\n       )"
-    - refId: B
-      datasourceUid: __expr__
-      model:
-        refId: B
-        type: reduce
-        reducer: last
-        expression: A
-    - refId: C
-      datasourceUid: __expr__
-      model:
-        refId: C
-        type: threshold
-        expression: B
-        conditions:
-        - evaluator:
-            type: gt
-            params:
-            - 0
-    noDataState: Alerting
-    execErrState: Alerting
-    for: 15m
-    labels:
-      muffin: pipeline
-    annotations:
-      summary: '{{ $values.B }} refresh resource(s) have not succeeded in 12 hours'
-      description: EIGHT hours, tightened from twelve. Twelve was calibrated for GitHub Actions, whose scheduled runs were 19-127 minutes late with gaps up to 13.3 HOURS — the alert window had to exceed
-        the scheduler's own unreliability or it would have fired on that instead. The pg_cron rotation completes a sweep every 3.2 hours, so 8 hours is two missed sweeps and means something again. A resource
-        is only judged once it has been RECORDED for longer than the threshold, so a newly added one is exempt for its first 8 hours.
-  - uid: muffin-scheduler-silent
-    title: The scheduler has stopped firing
-    condition: C
-    data:
-    - refId: A
-      relativeTimeRange:
-        from: 600
-        to: 0
-      datasourceUid: muffin-postgres
-      model:
-        refId: A
-        format: table
-        rawQuery: true
-        rawSql: "-- READ THE NEWEST SCHEDULER OBSERVATION, NOT THE NEWEST ROW IN THE TABLE.\n-- This alert has been firing continuously and falsely. `sample_universe` does not write its\n-- metrics in one statement, so a single sampling run lands timestamps a second or so apart --\n-- measured 2026-09-09, `scheduler.minutes_since_tick` at 20:05:33 while `provenance.*` and\n-- `dist.*` were at 20:05:34. The old form pinned `sampled_at` to `max(sampled_at)` over the WHOLE\n-- table, found no scheduler row at that instant, and `coalesce(..., 9999)` turned the absence into\n-- 9999 > 30. So the one alarm that says INGESTION HAS STOPPED was crying wolf while the scheduler\n-- was ticking 65 times an hour -- which is how a red gate hides the next true positive.\n--\n-- `backlog_sample` does not have this problem: `sample_backlog` is handed one `p_sampled_at` for\n-- the whole sweep precisely so its rows can be read as a single reading. `sample_universe` is not\n-- written that way, so no query over it may assume one run means one timestamp.\n--\n-- The staleness arm is what the old form got right by accident: if the SAMPLER stops, the newest\n-- scheduler value stays small for ever and a plain read would never alert. Three hours is three\n-- missed hourly samples.\nselect coalesce(\n         (select case when sampled_at < now() - interval '3 hours' then 9999 else value end\n            from market.universe_sample\n           where metric = 'scheduler.minutes_since_tick'\n           order by sampled_at desc\n           limit 1),\n         9999)::float8 as value"
-    - refId: B
-      datasourceUid: __expr__
-      model:
-        refId: B
-        type: reduce
-        reducer: last
-        expression: A
-    - refId: C
-      datasourceUid: __expr__
-      model:
-        refId: C
-        type: threshold
-        expression: B
-        conditions:
-        - evaluator:
-            type: gt
-            params:
-            - 30
-    noDataState: Alerting
-    execErrState: Alerting
-    for: 15m
-    labels:
-      muffin: pipeline
-    annotations:
-      summary: pg_cron last fired {{ $values.B }} minutes ago (expected every 5)
-      description: 'THIS IS THE ALERT THAT REPLACES GITHUB''S OWN VISIBILITY. Moving the warm-up into pg_cron removed the last external scheduler, so nothing else drives the pipeline and the failure mode
-        is SILENT — the data simply stops being refreshed while every count stays plausible for days. The rotation fires every 5 minutes; past 30 it has stopped. `coalesce(..., 9999)` is deliberate: NO
-        ROW means the sampler itself is not running, which is the same emergency, and must not read as healthy. Check `select * from cron.job_run_details order by start_time desc limit 20` on the node.
-        If `muffin-rotation` is succeeding and `muffin-universe` is failing, the scheduler is fine and the SAMPLE stopped: on 2026-11-08 it was cancelled at its 60 s bound by a 33 s scan of
-        `insider_trade` (migration 20261108170000). Time its parts before raising anything.'
-  - uid: muffin-backlog-stalled
-    title: A backlog is not draining while its runs report success
-    condition: C
-    data:
-    - refId: A
-      relativeTimeRange:
-        from: 600
-        to: 0
-      datasourceUid: muffin-postgres
-      model:
-        refId: A
-        format: table
-        rawQuery: true
-        rawSql: "select count(*)::float8 as value\n  from (\n    select backlog, max(depth) - min(depth) as spread, count(*) as samples\n      from market.backlog_sample\n     where sampled_at > now() -\
-          \ interval '24 hours'\n       and error is null\n       -- The sampler reads every market.pending_% view, so a dropped view is not sampled any\n       -- more. Its last day of samples is a retirement, not a stall.\n       and to_regclass(format('market.%I', backlog)) is not null\n     group by backlog\n    -- An empty or nearly-empty backlog is legitimately flat. 500 is well above the noise and\n    -- well below the populations\
-          \ that have actually stalled here (7,175 / 9,698 / 10,074).\n    having max(depth) > 500\n  ) t\n -- EXACTLY zero movement across a full day of samples. A backlog that is merely slow moves.\n\
-          \ where spread = 0 and samples >= 8"
-    - refId: B
-      datasourceUid: __expr__
-      model:
-        refId: B
-        type: reduce
-        reducer: last
-        expression: A
-    - refId: C
-      datasourceUid: __expr__
-      model:
-        refId: C
-        type: threshold
-        expression: B
-        conditions:
-        - evaluator:
-            type: gt
-            params:
-            - 0
-    noDataState: Alerting
-    execErrState: Alerting
-    for: 1h
-    labels:
-      muffin: pipeline
-    annotations:
-      summary: '{{ $values.B }} backlog(s) have not moved in 24 hours'
-      description: 'THE STALL SIGNATURE, and the reason this whole thing was built. It has happened five times: pending_industry re-fetched the same top-300 for months, security-share-stats returned ''stats:
-        0, remaining: 11136'' on eight consecutive runs, the FX history probe re-read its own page, the EPS backlog re-asked the same head, and derive_security_metrics returned byte-identical results twice.
-        Every one reported success and a `written` that looked like throughput. Check refresh_run.report for that backlog''s resource.'
-  - uid: muffin-negative-cache-jump
-    title: A negative cache grew sharply
-    condition: C
-    data:
-    - refId: A
-      relativeTimeRange:
-        from: 600
-        to: 0
-      datasourceUid: muffin-postgres
-      model:
-        refId: A
-        format: table
-        rawQuery: true
-        rawSql: "with ranked as (\n  select metric, value,\n         row_number() over (partition by metric order by sampled_at desc) as rn\n    from market.universe_sample\n   where metric like 'missing.%'\n\
-          \     and sampled_at > now() - interval '6 hours'\n)\nselect count(*)::float8 as value\n  from (\n    select metric,\n           max(value) filter (where rn = 1) as newest,\n           max(value)\
-          \ filter (where rn = 2) as prev\n      from ranked\n     group by metric\n  ) t\n -- A small population can double for entirely ordinary reasons; 100 is the floor below which\n -- a jump says\
-          \ nothing.\n where prev > 100 and newest > prev * 1.2"
-    - refId: B
-      datasourceUid: __expr__
-      model:
-        refId: B
-        type: reduce
-        reducer: last
-        expression: A
-    - refId: C
-      datasourceUid: __expr__
-      model:
-        refId: C
-        type: threshold
-        expression: B
-        conditions:
-        - evaluator:
-            type: gt
-            params:
-            - 0
-    noDataState: Alerting
-    execErrState: Alerting
-    for: 15m
-    labels:
-      muffin: pipeline
-    annotations:
-      summary: '{{ $values.B }} negative cache(s) grew more than 20% in one sampling interval'
-      description: A *_missing_at column records 'we asked and the provider has nothing'. A SPIKE means a provider outage or rate limit is being written down as a permanent fact about thousands of securities.
-        On 2026-08-13 ~8,300 were marked this way in a single afternoon — INTC, PEP, XOM and REGN among them — and every other count stayed plausible throughout. See the market-repair-negative-cache skill
-        before clearing anything.
   - uid: muffin-container-near-oom
     title: A container is near its memory limit
     condition: C
@@ -493,97 +317,6 @@ groups:
       description: 'THE UNIT-FLIP TRIPWIRE. The fraction/percent confusion has hit this schema three separate times: OpenBB returning performance as a fraction (-0.0366 meaning -3.66%), the shared pct()
         that rendered NVIDIA at a 46% dividend yield — wrong by two orders of magnitude and entirely plausible-looking — and surprise_percent. Every one was invisible per row and obvious in the aggregate,
         which is why this watches the MEDIAN rather than any value. Compare `dist.<code>.p50` across the last two samples.'
-  - uid: muffin-backlog-marking
-    title: A backlog is draining by MARKING rather than by working
-    condition: C
-    data:
-    - refId: A
-      relativeTimeRange:
-        from: 600
-        to: 0
-      datasourceUid: muffin-postgres
-      model:
-        refId: A
-        format: table
-        rawQuery: true
-        rawSql: select count(*) as value from market.backlog_drain where state = 'draining_by_marking'
-    - refId: B
-      datasourceUid: __expr__
-      model:
-        refId: B
-        type: reduce
-        reducer: last
-        expression: A
-    - refId: C
-      datasourceUid: __expr__
-      model:
-        refId: C
-        type: threshold
-        expression: B
-        conditions:
-        - evaluator:
-            type: gt
-            params:
-            - 0
-    noDataState: Alerting
-    execErrState: Alerting
-    for: 1h
-    labels:
-      muffin: pipeline
-    annotations:
-      summary: '{{ $values.B }} backlog(s) are draining by MARKING rather than by working'
-      description: 'The 2026-08-13 signature: `pending_industry` reached zero while ~8,300 securities were being negative-cached as permanently unanswerable, and every count read as progress. A backlog
-        whose depth falls while its matching `*_missing_at` population rises at a comparable rate is not draining — it is being emptied by exclusion. Its depth curve is identical to a healthy drain, so
-        this is the only way to tell them apart.
-
-
-        RUNBOOK: read the `market-repair-negative-cache` skill BEFORE clearing anything — an earned mark and one caused by a provider outage look identical in every count, and clearing an earned one re-asks
-        a rate-limited provider for an answer already held.'
-  - uid: muffin-backlog-flat
-    title: A non-empty backlog has been FLAT for a week
-    condition: C
-    data:
-    - refId: A
-      relativeTimeRange:
-        from: 600
-        to: 0
-      datasourceUid: muffin-postgres
-      model:
-        refId: A
-        format: table
-        rawQuery: true
-        rawSql: "-- A retired resource's backlog view is dropped with it, and backlog_drain reports only\n-- backlogs whose view exists, so none is excluded by name here.\nselect count(*) as value\n  from market.backlog_drain\n where state = 'FLAT' and depth > 100"
-    - refId: B
-      datasourceUid: __expr__
-      model:
-        refId: B
-        type: reduce
-        reducer: last
-        expression: A
-    - refId: C
-      datasourceUid: __expr__
-      model:
-        refId: C
-        type: threshold
-        expression: B
-        conditions:
-        - evaluator:
-            type: gt
-            params:
-            - 0
-    noDataState: Alerting
-    execErrState: Alerting
-    for: 1h
-    labels:
-      muffin: pipeline
-    annotations:
-      summary: '{{ $values.B }} non-empty backlog(s) have been FLAT for a week'
-      description: 'The stall signature, seven occurrences. `security-statements` returned `written: 240, remaining: 8668` byte-identical on five consecutive runs while reporting ok, and `security-eps-history`
-        sat at 300 re-asking an exhausted quota. Both were found by eye.
-
-
-        A `written` that looks like throughput and never moves is this system''s most reliable disguise for a page that is not advancing. Check `market.backlog_drain`, then whether the head of the backlog
-        already has the data it is being fetched for — that is what an unsatisfiable view looks like.'
   - uid: muffin-verify-silent
     title: market-verify has not run
     condition: C
@@ -645,7 +378,7 @@ groups:
         refId: A
         format: table
         rawQuery: true
-        rawSql: "select (\n  (select case when max(sampled_at) is null or max(sampled_at) < now() - interval '26 hours' then 1 else 0 end\n     from market.coverage_sample)\n + (select case when max(sampled_at) is null or max(sampled_at) < now() - interval '3 hours' then 1 else 0 end\n     from market.universe_sample where metric like 'defect.%')\n + (select case when max(sampled_at) is null or max(sampled_at) < now() - interval '3 hours' then 1 else 0 end\n     from market.universe_sample where metric = 'segment_spine.duration_ms')\n + (select case when max(sampled_at) is null or max(sampled_at) < now() - interval '3 hours' then 1 else 0 end\n     from market.universe_sample where metric = 'facets.duration_ms')\n)::float8 as value"
+        rawSql: "select (\n  (select case when max(sampled_at) is null or max(sampled_at) < now() - interval '26 hours' then 1 else 0 end\n     from market.coverage_sample)\n + (select case when max(sampled_at) is null or max(sampled_at) < now() - interval '3 hours' then 1 else 0 end\n     from market.universe_sample where metric like 'defect.%')\n + (select case when max(sampled_at) is null or max(sampled_at) < now() - interval '3 hours' then 1 else 0 end\n     from market.universe_sample where metric = 'equities')\n)::float8 as value"
     - refId: B
       datasourceUid: __expr__
       model:
@@ -670,26 +403,17 @@ groups:
     labels:
       muffin: pipeline
     annotations:
-      summary: The coverage sample, the data-quality sample, the segment spine or the screener spine has stopped refreshing
-      description: 'Both are taken by pg_cron jobs as `postgres` (migration 20261003170000): `muffin-coverage` at 05:23 and 17:23 UTC, `muffin-quality` at :06 every hour. A pg_cron job writes no
-        `refresh_run` row, so the stalled-resource alert cannot see one stop, and a sample that stops looks exactly like a healthy one on every panel that reads it. Worse for quality: "A data-correctness
-        invariant is broken" reads the NEWEST `defect.*` group, so a stopped sample silently freezes that alert on whatever it last saw.
+      summary: The coverage, data-quality or universe sample has stopped arriving
+      description: 'The three samples that watch the data are taken by the database itself (pg_cron, as `postgres`), on purpose: a monitor should not depend on what it monitors. `muffin-universe` at :05
+        and `muffin-quality` at :06 every hour, `muffin-coverage` at 05:23 and 17:23 UTC. A sample that stops looks exactly like a healthy one on every panel that reads it. Worse for quality: "A
+        data-correctness invariant is broken" reads the NEWEST `defect.*` group, so a stopped sample silently freezes that alert on whatever it last saw.
 
 
-        This fires when the newest coverage sample is more than 26 hours old (two missed runs), or the newest `defect.*` sample or the newest `segment_spine.duration_ms` is more than 3 hours old.
-        The segment spine (`muffin-segment-spine`, :16 hourly, migration 20261003190000) records its own refresh; a refresh that times out rolls the record back, so age is the failure signal.
-        The screener spine (`muffin-facets`, :14 hourly, migration 20261121140000, `facets.duration_ms`) does the same; it failed 1-10 times a day as an edge RPC under the 8 s ceiling before it moved.
-        It was frozen for ten days (2026-09-23 to 10-03) behind 148 timeouts that nothing alerted on. The universe sample is watched by "The scheduler
-        has stopped firing", which already treats a sample older than 3 hours as 9999.
+        This fires when the newest coverage sample is more than 26 hours old (two missed runs), or the newest quality or universe sample more than 3 hours.
 
 
-        Why they moved: through PostgREST each was one statement under the role''s 8 s ceiling. `sample_coverage` measured 8.6 s cold on 2026-10-03 and lost whole days of samples (every hourly
-        retry on 2026-09-28) while its run reported `ok: true`. Under pg_cron it grew back to its 120 s bound (119 s on 2026-11-07, cancelled on 11-08 05:23), and has had 300 s since
-        migration 20261108130000.
-
-
-        RUNBOOK: `select j.jobname, d.status, d.start_time, d.return_message from cron.job_run_details d join cron.job j using (jobid) where j.jobname in (''muffin-coverage'', ''muffin-quality'') order
-        by d.start_time desc limit 10;` (add ''muffin-segment-spine'' for the spine). A timeout names the statement; run the function by hand as `postgres` to measure it.'
+        RUNBOOK: `select j.jobname, d.status, d.start_time, d.return_message from cron.job_run_details d join cron.job j using (jobid) where j.jobname in (''muffin-coverage'', ''muffin-quality'',
+        ''muffin-universe'') order by d.start_time desc limit 10;`. A timeout names the statement; run the function by hand as `postgres` to measure it.'
   - uid: muffin-cron-headroom
     title: A pg_cron job is nearing its time bound
     condition: C
@@ -737,6 +461,86 @@ groups:
 
         RUNBOOK: `select * from market.cron_job_headroom() order by slowest_s / bound_s desc;`. If a drain or backfill was writing that day, read the trend over a week in `cron.job_run_details`
         before acting. Then raise the bound (a sample is observability: a longer statement costs only CPU), or make the sample read a cheaper source.'
+  - uid: muffin-dagster-silent
+    title: Dagster has stopped
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: muffin-dagster
+      model:
+        refId: A
+        format: table
+        rawQuery: true
+        rawSql: "-- MINUTES SINCE THE QUIETEST OF DAGSTER'S DAEMONS REPORTED. Each writes a heartbeat every 30\n-- seconds. When the daemon container stops, no schedule ticks, no run starts and no freshness is\n-- judged, so every other Dagster alert falls silent with it. A roll or a deploy is one or two\n-- minutes. 9999 when the table is empty.\nselect coalesce(max(extract(epoch from (now() at time zone 'utc') - \"timestamp\") / 60), 9999)::float8 as value\n  from daemon_heartbeats"
+    - refId: B
+      datasourceUid: __expr__
+      model:
+        refId: B
+        type: reduce
+        reducer: last
+        expression: A
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        refId: C
+        type: threshold
+        expression: B
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 15
+    noDataState: Alerting
+    execErrState: Alerting
+    for: 15m
+    labels:
+      muffin: pipeline
+    annotations:
+      summary: "A Dagster daemon has not reported for {{ $values.B }} minutes"
+      description: "Nothing is collected while this fires. `docker service ps muffin_dagster-daemon` and its log on the node; the code location (`muffin_muffin-ingest`) must be up for the daemon to load anything. It replaces 'The scheduler has stopped firing', which watched pg_cron when that drove the ingestion."
+  - uid: muffin-dagster-lane-late
+    title: A Dagster lane is past its deadline
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: muffin-dagster
+      model:
+        refId: A
+        format: table
+        rawQuery: true
+        rawSql: "-- EVERY LANE DECLARES HOW OLD IT MAY GET (its freshness policy; muffin-ingest's\n-- tests/test_freshness.py holds each to one), and Dagster's own daemon records when one passes it.\n-- Until 2026-12-27 nothing read that record: a schedule that stops fails no run, because none\n-- starts, and only the old edge resources had an alert for it. The newest change of state per\n-- asset is its state now. The four named were replaced by other lanes, and their last state stands\n-- for ever; a lane retired later belongs here too.\nwith latest as (\n  select distinct on (asset_key) asset_key,\n         event::jsonb #>> '{dagster_event,event_specific_data,new_state,__enum__}' as state\n    from event_logs\n   where dagster_event_type = 'FRESHNESS_STATE_CHANGE'\n   order by asset_key, id desc)\nselect count(*)::float8 as value\n  from latest\n where state = 'FreshnessState.FAIL'\n   and asset_key not in ('[\"raw_price_bars\"]', '[\"price_bar\"]',\n                         '[\"raw_nasdaq_earnings\"]', '[\"nasdaq_earnings\"]')"
+    - refId: B
+      datasourceUid: __expr__
+      model:
+        refId: B
+        type: reduce
+        reducer: last
+        expression: A
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        refId: C
+        type: threshold
+        expression: B
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 0
+    noDataState: Alerting
+    execErrState: Alerting
+    for: 15m
+    labels:
+      muffin: pipeline
+    annotations:
+      summary: "{{ $values.B }} Dagster asset(s) have not been written within their deadline"
+      description: "The Pipeline dashboard's first table names them, and since when. Look at the lane's schedule or sensor first (Dagster UI, Automation): a schedule that is off, or one that skips every tick, fails nothing. Then its queue: a lane can wait hours behind others for its provider's slot. If every lane is listed, Dagster itself stopped, and 'Dagster has stopped' says so. An asset removed from the code keeps its last state for ever: add it to this rule's list in the change that removes it."
   - uid: muffin-dagster-run-failed
     title: A Dagster run failed
     condition: C
@@ -865,3 +669,16 @@ deleteRules:
   # The hit ratio, replaced by muffin-cache-canary-missed on 2026-11-01.
   - orgId: 1
     uid: muffin-cache-hit-ratio-collapsed
+  # The edge function's alerts, replaced by Dagster's own record of each lane on 2026-12-27.
+  - orgId: 1
+    uid: muffin-resource-stalled
+  - orgId: 1
+    uid: muffin-scheduler-silent
+  - orgId: 1
+    uid: muffin-backlog-stalled
+  - orgId: 1
+    uid: muffin-backlog-marking
+  - orgId: 1
+    uid: muffin-backlog-flat
+  - orgId: 1
+    uid: muffin-negative-cache-jump
