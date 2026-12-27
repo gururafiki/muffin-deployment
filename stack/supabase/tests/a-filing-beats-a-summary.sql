@@ -100,7 +100,10 @@ begin
    where not m.is_derived
      -- A SEGMENT METRIC (`total_income`) is stated only inside a segment split, never in a statement.
      and m.category <> 'segment'
-     and not exists (select 1 from market.xbrl_concept c where c.metric_code = m.code);
+     and not exists (select 1 from market.xbrl_concept c where c.metric_code = m.code)
+     -- The company-facts reader's own list (20261028100000): a bank's two lines are named there alone,
+     -- since no segment is read under them.
+     and not exists (select 1 from market.xbrl_fact_concept c where c.metric_code = m.code);
   if n <> 0 then
     raise exception '% reported metrics have no XBRL concept — they are invisible to the filer path with no error anywhere', n;
   end if;
