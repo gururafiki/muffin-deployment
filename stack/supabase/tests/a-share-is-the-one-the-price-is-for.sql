@@ -1,14 +1,17 @@
 -- A SHARE IS THE ONE THE PRICE IS FOR, AND A COUNT IS A NUMBER OF SHARES (migration 20261227230000).
 --
--- Seven companies, so that the rules disagree:
+-- Nine companies, so that the rules disagree:
 --   1  a receipt for five shares: the filing is per share, Yahoo per receipt, and the receipt has
 --      changed once (a "split" of 5 in 2020) and paid a 4% stock dividend in 2021
---   2  the same steady ratio, and there it is Yahoo's statements that count four times too many
+--   2  a steady ratio of a quarter, where Yahoo's statements count four times too many, but for the last
+--      year, which it has put right
 --   3  a receipt for eight whose company split its shares eight for one in 2017 and the receipt did not
 --   4  a count stated in millions
 --   5  two periods of three at a ratio of two: not steady, so nothing is learned
 --   6  steady at two, and nobody states how many units are priced: nothing is learned
 --   7  its shares were split two for one after its last report: Yahoo has restated, the filings have not
+--   8  its filings count one of its two share classes, and earnings per share agree one for one
+--   9  a count in thousands with no earnings per share beside it
 
 \set ON_ERROR_STOP on
 
@@ -18,8 +21,9 @@ insert into market.security_type (code, name) values ('equity','Equity') on conf
 insert into market.currency (code, name) values ('USD','US Dollar') on conflict do nothing;
 create temporary table co (n integer, id uuid, name text, units numeric) on commit drop;
 insert into co select n, ('00000000-0000-0000-0000-00000002300' || n)::uuid, 'T230 ' || name, units
-  from (values (1, 'Receipt', 1000), (2, 'Yahoo Off', 400), (3, 'Split Beneath', 2500), (4, 'Millions', 700000000),
-               (5, 'Unsteady', 100), (6, 'Unpriced', null), (7, 'Split Since', 200)) x (n, name, units);
+  from (values (1, 'Receipt', 1000), (2, 'Yahoo Off', 403), (3, 'Split Beneath', 2500), (4, 'Millions', 700000000),
+               (5, 'Unsteady', 100), (6, 'Unpriced', null), (7, 'Split Since', 200),
+               (8, 'One Class', 2000), (9, 'Thousands', 4000000)) x (n, name, units);
 insert into market.security (security_id, name, security_type_code) select id, name, 'equity' from co;
 insert into market.security_fundamentals (security_id, source_code, raw)
   select id, 'yfinance', jsonb_build_object('defaultKeyStatistics', jsonb_build_object('impliedSharesOutstanding', units))
@@ -46,7 +50,8 @@ select pg_temp.filed(1, y, e, 5000) from (values (2019, 1.04), (2021, 2.0), (202
 select pg_temp.yahoo(1, y, e, 1000) from (values (2021, 10.0), (2022, 15.0), (2023, 20.0), (2024, 25.0)) v (y, e);
 -- 2.
 select pg_temp.filed(2, y, 2.0, 400) from generate_series(2021, 2023) y;
-select pg_temp.yahoo(2, y, 0.5, 1600) from generate_series(2021, 2024) y;
+select pg_temp.yahoo(2, y, 0.5, 1600) from generate_series(2021, 2023) y;
+select pg_temp.filed(2, 2024, 2.0, 400), pg_temp.yahoo(2, 2024, 2.0, 404), pg_temp.yahoo(2, 2025, 2.5, 404);
 -- 3. The count jumps eightfold between 2016 and 2017.
 select pg_temp.filed(3, 2016, 16.0, 2400), pg_temp.filed(3, 2017, 2.5, 19500), pg_temp.filed(3, 2021, 3.0, 20000),
        pg_temp.filed(3, 2022, 3.5, 20000), pg_temp.filed(3, 2023, 4.0, 20000);
@@ -63,6 +68,12 @@ select pg_temp.yahoo(6, y, 4.0, 100) from generate_series(2020, 2023) y;
 -- 7.
 select pg_temp.filed(7, y, 4.0, 100) from generate_series(2020, 2022) y;
 select pg_temp.yahoo(7, y, 2.0, 200) from generate_series(2020, 2022) y;
+-- 8.
+select pg_temp.filed(8, y, 2.0, 1000), pg_temp.yahoo(8, y, 1.9, 2000) from generate_series(2021, 2023) y;
+-- 9.
+select pg_temp.filed(9, y, 2.0, 4000), pg_temp.yahoo(9, y, 2.0, 4000000) from generate_series(2021, 2023) y;
+update market.security_statement set data = data - 'eps_diluted'
+ where source_code = 'sec-xbrl' and security_id = (select id from co where n = 9);
 
 create function pg_temp.served(n integer) returns text language sql as $$
   select string_agg(to_char(m.as_of, 'YYYY') || ' ' || trim_scale(m.value) , ', ' order by m.metric_code, m.as_of)
@@ -77,7 +88,7 @@ begin
   select string_agg(co.n || ' ' || u.source_code || ' ' || trim_scale(u.shares_per_unit) || coalesce(' from ' || u.applies_from, ''), ', '
                     order by co.n, u.source_code) into got
     from market.security_share_unit u join co on co.id = u.security_id where u.source_code in ('sec-xbrl', 'yfinance');
-  if got is distinct from '1 sec-xbrl 5, 2 yfinance 4, 3 sec-xbrl 8 from 2017-12-31' then
+  if got is distinct from '1 sec-xbrl 5, 3 sec-xbrl 8 from 2017-12-31' then
     raise exception 'the units learned: %', got;
   end if;
 
@@ -85,8 +96,8 @@ begin
   if pg_temp.served(1) is distinct from '2019 5, 2021 10, 2022 15, 2023 20, 2024 25, 2019 1040, 2021 1000, 2022 1000, 2023 1000, 2024 1000' then
     raise exception 'a receipt''s figures: %', pg_temp.served(1);
   end if;
-  if pg_temp.served(2) is distinct from '2021 2, 2022 2, 2023 2, 2024 2, 2021 400, 2022 400, 2023 400, 2024 400' then
-    raise exception 'the year only Yahoo states, on the filing''s basis: %', pg_temp.served(2);
+  if pg_temp.served(2) is distinct from '2021 2, 2022 2, 2023 2, 2024 2, 2025 2.5, 2021 400, 2022 400, 2023 400, 2024 400, 2025 404' then
+    raise exception 'the filing counts the shares we price: %', pg_temp.served(2);
   end if;
   if pg_temp.served(3) is distinct from '2016 16, 2017 20, 2021 24, 2022 28, 2023 32, 2016 2400, 2017 2438, 2021 2500, 2022 2500, 2023 2500' then
     raise exception 'before its shares were split a receipt stood for one: %', pg_temp.served(3);
@@ -103,6 +114,10 @@ begin
 
   if pg_temp.served(7) is distinct from '2020 2, 2021 2, 2022 2, 2020 200, 2021 200, 2022 200' then
     raise exception 'a split counted once, as a split: %', pg_temp.served(7);
+  end if;
+
+  if pg_temp.served(8) is distinct from '2021 2, 2022 2, 2023 2, 2021 1000, 2022 1000, 2023 1000' then
+    raise exception 'one share class of two is no receipt: %', pg_temp.served(8);
   end if;
 
   -- A UNIT LEARNED LATER RE-DERIVES WHAT WAS HELD: the count of priced units arrives.

@@ -14,9 +14,11 @@
 -- HOW THE UNIT IS LEARNED (`learn_share_units`), from what the companies and Yahoo state:
 --   1. The two share counts of the same periods stand at one steady ratio: at least three periods, and
 --      three quarters of them within 3%. Where the filing states no count, earnings per share do.
---   2. The ratio is a plain one: 5, 0.25, 1.5, 400.
---   3. YAHOO'S COUNT OF PRICED UNITS SAYS WHICH SIDE IS WRONG. Digital Realty's and FirstEnergy's also
---      stand at a steady 4, and there it is Yahoo's statements that are split four ways too often.
+--   2. The ratio is a plain one: 5, 0.25, 1.5, 400. Not a thousand or a million, which is how a count is
+--      stated; and earnings per share do not say one for one (Bradesco's filing counts one share class).
+--   3. YAHOO'S COUNT OF PRICED UNITS SAYS THE FILING IS THE ONE COUNTING SOMETHING ELSE. Digital Realty's
+--      and FirstEnergy's also stand at a steady 4, and there it is Yahoo's statements that are split four
+--      ways too often. Those are left alone: the filing outranks them, and Yahoo puts them right in time.
 --   4. A share split the receipt did not follow (Alibaba 2019, one for eight, the receipt going from one
 --      share to eight) shows as a jump of the yearly count by the unit itself. Before it, one was one.
 -- Only periods after the last split of the priced line are compared: a figure stated before one is on
@@ -35,7 +37,7 @@ create table if not exists market.security_share_unit (
   primary key (security_id, source_code)
 );
 comment on table market.security_share_unit is
-  'How many of the shares a source counts one unit of the priced line stands for: 5 for TSMC''s receipt against its SEC filings. No row: one for one. Written by learn_share_units.';
+  'How many of the shares a company''s filings count one unit of the priced line stands for: 5 for TSMC''s receipt. No row: one for one. Written by learn_share_units.';
 comment on column market.security_share_unit.applies_from is
   'The first period it holds for, where the company split its shares and the receipt did not. Null: every period.';
 alter table market.security_share_unit enable row level security;
@@ -45,15 +47,22 @@ revoke all on market.security_share_unit from public, anon, authenticated, inges
 grant select on market.security_share_unit to anon, authenticated, ingest_rw, metrics_ro;
 grant all on market.security_share_unit to service_role;
 
--- The first of these lines the statement states, under the source's own name for it.
-create or replace function market.statement_figure(p_source text, p_data jsonb, p_metrics text[])
- returns numeric language sql stable parallel safe as $function$
-  select (p_data ->> f.field)::numeric
-    from unnest(p_metrics) with ordinality m (code, o)
-    join market.metric_source_field f
-      on f.metric_code = m.code and f.source_code = p_source and f.statement = 'income'
-   where jsonb_typeof(p_data -> f.field) = 'number' and (p_data ->> f.field)::numeric <> 0
-   order by m.o limit 1
+-- What each source calls the lines a share count is judged by. One row a source, read once a query: the
+-- same lookup per statement took over 100 seconds for the statements held.
+create or replace function market.share_fields()
+ returns table (source_code text, shares_diluted text, shares_basic text, net_income text, eps_diluted text, eps_basic text)
+ language sql stable parallel safe as $function$
+  select f.source_code,
+         max(f.field) filter (where f.metric_code = 'shares_diluted'), max(f.field) filter (where f.metric_code = 'shares_basic'),
+         max(f.field) filter (where f.metric_code = 'net_income'),
+         max(f.field) filter (where f.metric_code = 'eps_diluted'), max(f.field) filter (where f.metric_code = 'eps_basic')
+    from market.metric_source_field f where f.statement = 'income' group by 1
+$function$;
+
+-- The number a statement states under a name, or nothing: zero says as little as an absence here.
+create or replace function market.stated(p_data jsonb, p_field text)
+ returns numeric language sql immutable parallel safe as $function$
+  select case when jsonb_typeof(p_data -> p_field) = 'number' then nullif((p_data ->> p_field)::numeric, 0) end
 $function$;
 
 -- A COUNT IS HELD TO NET INCOME OVER EARNINGS PER SHARE, and moved by a thousand or a million where only
@@ -85,17 +94,20 @@ create or replace function market.learn_share_units(p_ids uuid[])
 declare
   v_changed uuid[];
 begin
-  with figures as materialized (
-    select st.security_id, st.source_code, st.period_type, st.period_ending, st.currency, f.eps,
-           market.counted_shares(f.shares, f.net_income, f.eps) as shares,
-           coalesce(market.counted_shares(f.shares, f.net_income, f.eps), abs(f.net_income / f.eps)) as counted
+  with stated as materialized (
+    select st.security_id, st.source_code, st.period_type, st.period_ending, st.currency,
+           coalesce(market.stated(st.data, f.shares_diluted), market.stated(st.data, f.shares_basic)) as shares,
+           market.stated(st.data, f.net_income) as net_income,
+           coalesce(market.stated(st.data, f.eps_diluted), market.stated(st.data, f.eps_basic)) as eps
       from market.security_statement st
-      cross join lateral (
-        select market.statement_figure(st.source_code, st.data, array['shares_diluted', 'shares_basic']) as shares,
-               market.statement_figure(st.source_code, st.data, array['net_income']) as net_income,
-               market.statement_figure(st.source_code, st.data, array['eps_diluted', 'eps_basic']) as eps) f
+      join market.share_fields() f on f.source_code = st.source_code
      where st.security_id = any (p_ids) and st.statement = 'income'
-       and st.source_code in ('sec-xbrl', 'yfinance')
+       and (st.source_code = 'yfinance' or (st.source_code = 'sec-xbrl'
+            -- Every year, for the jump of 4; quarters only where Yahoo has any, which is five years back.
+            and (st.period_type = 'annual' or st.period_ending > current_date - 2000)))
+  ), figures as materialized (
+    select t.*, coalesce(t.counted_shares, abs(t.net_income / t.eps)) as counted
+      from (select s.*, market.counted_shares(s.shares, s.net_income, s.eps) as counted_shares from stated s) t
   ), last_split as (
     select a.security_id, max(a.ex_date) as ex_date
       from market.security_corporate_action a
@@ -104,7 +116,9 @@ begin
      group by 1
   ), pairs as materialized (
     select s.security_id, s.period_ending, s.counted as filed, y.counted as yahoo,
-           case when s.shares > 0 and y.shares > 0 then s.shares / y.shares
+           case when s.currency = y.currency and s.eps * y.eps > 0 and least(abs(s.eps), abs(y.eps)) >= 0.05
+                then y.eps / s.eps end as by_earnings,
+           case when s.counted_shares > 0 and y.counted_shares > 0 then s.counted_shares / y.counted_shares
                 when s.currency = y.currency and s.eps * y.eps > 0 and least(abs(s.eps), abs(y.eps)) >= 0.05
                 then y.eps / s.eps end as ratio
       from figures s
@@ -113,27 +127,32 @@ begin
       left join last_split l on l.security_id = s.security_id
      where s.source_code = 'sec-xbrl' and s.period_ending > coalesce(l.ex_date, '-infinity')
   ), middle as (
-    select security_id, percentile_disc(0.5) within group (order by ratio) as ratio, count(*) as periods
-      from pairs where ratio is not null group by 1
+    select security_id, percentile_disc(0.5) within group (order by ratio) as ratio, count(ratio) as periods,
+           percentile_disc(0.5) within group (order by by_earnings) as by_earnings
+      from pairs group by 1
   ), steady as (
-    select m.security_id, m.ratio, c.agreed
+    -- EARNINGS THAT AGREE ONE FOR ONE OUTWEIGH THE COUNTS: Bradesco's filing counts one class of its shares.
+    select m.security_id, case when m.by_earnings between 0.85 and 1.15 then 1 else m.ratio end as ratio, c.agreed
       from middle m
       cross join lateral (select count(*)::integer as agreed from pairs p
                            where p.security_id = m.security_id and abs(p.ratio / m.ratio - 1) <= 0.03) c
      where c.agreed >= 3 and c.agreed >= 0.75 * m.periods
   ), judged as (
-    -- WHICH SIDE COUNTS SOMETHING ELSE THAN THE LINE WE PRICE: the one further from Yahoo's count of it.
+    -- `receipt`: the filing's count is the one that is not of the line we price, by Yahoo's count of it.
     select s.security_id, s.agreed, u.unit,
-           case when abs(ln(n.yahoo / q.units)) <= 0.5 and abs(ln(n.yahoo / q.units)) < abs(ln(n.filed / q.units)) then 'filing'
-                when abs(ln(n.filed / q.units)) <= 0.5 and abs(ln(n.filed / q.units)) < abs(ln(n.yahoo / q.units)) then 'yahoo' end as other
+           abs(ln(n.yahoo / q.units)) <= 0.5 and abs(ln(n.yahoo / q.units)) < abs(ln(n.filed / q.units)) as receipt
       from steady s
       left join lateral (
         select v.q as unit from (values (round(s.ratio)), (1 / nullif(round(1 / s.ratio), 0)), (1.5), (2 / 3.0)) v (q)
          where (v.q >= 1.5 or (v.q > 0 and v.q <= 0.67)) and abs(v.q / s.ratio - 1) <= 0.03
+           -- That is how a count is stated, not what a share is (Vale, in thousands).
+           and v.q not in (1000, 1000000, 0.001, 0.000001)
          order by abs(v.q / s.ratio - 1) limit 1) u on true
       left join lateral (
         select p.filed, p.yahoo from pairs p
          where p.security_id = s.security_id and p.filed > 0 and p.yahoo > 0
+           -- A period that shows the ratio: Yahoo had put Digital Realty's last quarter right.
+           and abs(p.ratio / s.ratio - 1) <= 0.03
          order by p.period_ending desc limit 1) n on true
       left join lateral (
         select coalesce(nullif(k.v ->> 'impliedSharesOutstanding', ''), nullif(k.v ->> 'sharesOutstanding', ''))::numeric as units
@@ -148,22 +167,19 @@ begin
                    lag(f.counted) over (partition by f.security_id order by f.period_ending) as before
               from figures f where f.source_code = 'sec-xbrl' and f.period_type = 'annual' and f.counted > 0) c
         on c.security_id = j.security_id and c.counted / c.before between j.unit * 0.8 and j.unit * 1.25
-     where j.other = 'filing' and (j.unit >= 3 or j.unit <= 0.34)
+     where j.receipt and (j.unit >= 3 or j.unit <= 0.34)
      group by 1
   ), units as (
     select j.security_id, d.code as source_code, round(j.unit, 10) as shares_per_unit, o.since as applies_from, j.agreed
       from judged j
       join market.data_source d on d.code in ('sec', 'sec-xbrl', 'sec-xbrl-ytd')
       left join own_split o on o.security_id = j.security_id
-     where j.other = 'filing' and j.unit is not null
-    union all
-    select j.security_id, 'yfinance', round(1 / j.unit, 10), null, j.agreed
-      from judged j where j.other = 'yahoo' and j.unit is not null
+     where j.receipt and j.unit is not null
   ), gone as (
     -- Only where the figures say so: a company whose periods cannot be compared keeps what it had.
     delete from market.security_share_unit u using judged j
      where u.security_id = j.security_id
-       and (j.unit is null or j.other is not null)
+       and (j.unit is null or j.receipt is not null)
        and not exists (select 1 from units n where n.security_id = u.security_id and n.source_code = u.source_code)
     returning u.security_id
   ), kept as (
@@ -184,9 +200,9 @@ end;
 $function$;
 
 revoke execute on function market.share_split_factor(uuid, date, boolean), market.learn_share_units(uuid[]),
-  market.statement_figure(text, jsonb, text[]), market.counted_shares(numeric, numeric, numeric) from public;
+  market.share_fields(), market.stated(jsonb, text), market.counted_shares(numeric, numeric, numeric) from public;
 grant execute on function market.share_split_factor(uuid, date, boolean), market.learn_share_units(uuid[]),
-  market.statement_figure(text, jsonb, text[]), market.counted_shares(numeric, numeric, numeric) to service_role, ingest_rw;
+  market.share_fields(), market.stated(jsonb, text), market.counted_shares(numeric, numeric, numeric) to service_role, ingest_rw;
 
 CREATE OR REPLACE FUNCTION market.derive_security_metrics(p_limit integer DEFAULT NULL::integer)
  RETURNS integer
@@ -215,12 +231,11 @@ begin
          coalesce(st.share_basis, st.as_of::date) as share_basis,
          1::numeric as share_factor,
          -- What the share count should come to: a count stated in thousands is a thousand times off it.
-         case when st.statement = 'income'
-              then market.statement_figure(st.source_code, st.data, array['net_income']) end as net_income,
-         case when st.statement = 'income'
-              then market.statement_figure(st.source_code, st.data, array['eps_diluted', 'eps_basic']) end as eps,
+         market.stated(st.data, n.net_income) as net_income,
+         coalesce(market.stated(st.data, n.eps_diluted), market.stated(st.data, n.eps_basic)) as eps,
          st.data
     from market.security_statement st
+    left join market.share_fields() n on n.source_code = st.source_code and st.statement = 'income'
    where st.derived_at is null
    order by st.as_of
    limit p_limit;
@@ -232,10 +247,9 @@ begin
   perform market.learn_share_units(array(select distinct security_id from _src where statement = 'income'));
   update _src src
      set share_factor = market.share_split_factor(src.security_id, src.share_basis,
-           -- Yahoo states its figures per receipt, so a change of the receipt is one for them.
-           src.source_code <> 'yfinance'
-           and exists (select 1 from market.security_share_unit u
-                        where u.security_id = src.security_id and u.source_code = src.source_code))
+           -- By source: Yahoo states its figures per receipt, so a change of the receipt is one for them.
+           exists (select 1 from market.security_share_unit u
+                    where u.security_id = src.security_id and u.source_code = src.source_code))
          / coalesce((select u.shares_per_unit from market.security_share_unit u
                       where u.security_id = src.security_id and u.source_code = src.source_code
                         and (u.applies_from is null or src.period_ending >= u.applies_from)), 1)
@@ -439,10 +453,13 @@ select market.learn_share_units(array(
 
 update market.security_statement st set derived_at = null
   from (select s.security_id, s.source_code, s.period_type, s.period_ending,
-               market.statement_figure(s.source_code, s.data, array['shares_diluted', 'shares_basic']) as shares,
-               market.statement_figure(s.source_code, s.data, array['net_income']) as net_income,
-               market.statement_figure(s.source_code, s.data, array['eps_diluted', 'eps_basic']) as eps
-          from market.security_statement s where s.statement = 'income') f
+               market.stated(s.data, n.shares_diluted) as diluted, market.stated(s.data, n.shares_basic) as basic,
+               market.stated(s.data, n.net_income) as net_income,
+               coalesce(market.stated(s.data, n.eps_diluted), market.stated(s.data, n.eps_basic)) as eps
+          from market.security_statement s
+          join market.share_fields() n on n.source_code = s.source_code
+         where s.statement = 'income') f
  where st.statement = 'income' and st.security_id = f.security_id and st.source_code = f.source_code
    and st.period_type = f.period_type and st.period_ending = f.period_ending and st.derived_at is not null
-   and market.counted_shares(f.shares, f.net_income, f.eps) is distinct from f.shares;
+   and (market.counted_shares(f.diluted, f.net_income, f.eps) is distinct from f.diluted
+        or market.counted_shares(f.basic, f.net_income, f.eps) is distinct from f.basic);

@@ -25,12 +25,11 @@ begin
          coalesce(st.share_basis, st.as_of::date) as share_basis,
          1::numeric as share_factor,
          -- What the share count should come to: a count stated in thousands is a thousand times off it.
-         case when st.statement = 'income'
-              then market.statement_figure(st.source_code, st.data, array['net_income']) end as net_income,
-         case when st.statement = 'income'
-              then market.statement_figure(st.source_code, st.data, array['eps_diluted', 'eps_basic']) end as eps,
+         market.stated(st.data, n.net_income) as net_income,
+         coalesce(market.stated(st.data, n.eps_diluted), market.stated(st.data, n.eps_basic)) as eps,
          st.data
     from market.security_statement st
+    left join market.share_fields() n on n.source_code = st.source_code and st.statement = 'income'
    where st.derived_at is null
    order by st.as_of
    limit p_limit;
@@ -42,10 +41,9 @@ begin
   perform market.learn_share_units(array(select distinct security_id from _src where statement = 'income'));
   update _src src
      set share_factor = market.share_split_factor(src.security_id, src.share_basis,
-           -- Yahoo states its figures per receipt, so a change of the receipt is one for them.
-           src.source_code <> 'yfinance'
-           and exists (select 1 from market.security_share_unit u
-                        where u.security_id = src.security_id and u.source_code = src.source_code))
+           -- By source: Yahoo states its figures per receipt, so a change of the receipt is one for them.
+           exists (select 1 from market.security_share_unit u
+                    where u.security_id = src.security_id and u.source_code = src.source_code))
          / coalesce((select u.shares_per_unit from market.security_share_unit u
                       where u.security_id = src.security_id and u.source_code = src.source_code
                         and (u.applies_from is null or src.period_ending >= u.applies_from)), 1)
