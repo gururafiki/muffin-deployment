@@ -63,4 +63,9 @@ UNION ALL
     count(*) AS n,
     'GAUGE not an invariant: 1y returns >= +1000%, expected non-zero and stable'::text AS detail
    FROM market.performance
-  WHERE performance.scope = 'instrument'::text AND performance.period = '1y'::text AND performance.change_pct >= 1000::numeric;
+  WHERE performance.scope = 'instrument'::text AND performance.period = '1y'::text AND performance.change_pct >= 1000::numeric
+UNION ALL
+ SELECT 'figures_set_aside'::text AS defect,
+    count(*) AS n,
+    'companies whose figures could not be worked out; market.derivation_failure has each one''s error'::text AS detail
+   FROM market.derivation_failure;

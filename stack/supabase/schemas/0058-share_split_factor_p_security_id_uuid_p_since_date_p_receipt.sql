@@ -3,7 +3,9 @@ CREATE OR REPLACE FUNCTION market.share_split_factor(p_security_id uuid, p_since
  LANGUAGE sql
  STABLE PARALLEL SAFE
 AS $function$
-  select coalesce(round(exp(sum(ln(a.value))), 10), 1)
+  -- TEN FIGURES, NOT TEN DECIMALS: five reverse splits can multiply to 0.0000000000012, which ten
+  -- decimals make zero.
+  select coalesce(round(exp(sum(ln(a.value))), greatest(10, 10 - floor(sum(ln(a.value)) / ln(10.0))::integer)), 1)
     from market.security_corporate_action a
    where a.security_id = p_security_id and a.kind = 'split'
      and a.ex_date > p_since and a.ex_date <= current_date
