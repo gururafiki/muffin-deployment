@@ -38,7 +38,7 @@
      },
      "format": "table",
      "rawQuery": true,
-     "rawSql": "with latest as (\n  select distinct on (asset_key) asset_key, \"timestamp\" as since,\n         event::jsonb #>> '{dagster_event,event_specific_data,new_state,__enum__}' as state\n    from event_logs\n   where dagster_event_type = 'FRESHNESS_STATE_CHANGE'\n   order by asset_key, id desc)\nselect trim(both '[]\"' from l.asset_key) as asset,\n       replace(l.state, 'FreshnessState.', '') as state,\n       l.since,\n       k.last_materialization_timestamp as last_written\n  from latest l\n  left join asset_keys k on k.asset_key = l.asset_key\n where l.state <> 'FreshnessState.NOT_APPLICABLE'\n order by (l.state = 'FreshnessState.FAIL') desc, l.since desc"
+     "rawSql": "with latest as (\n  select distinct on (asset_key) asset_key, \"timestamp\" as since,\n         event::jsonb #>> '{dagster_event,event_specific_data,new_state,__enum__}' as state\n    from event_logs\n   where dagster_event_type = 'FRESHNESS_STATE_CHANGE'\n   order by asset_key, id desc)\nselect trim(both '[]\"' from l.asset_key) as asset,\n       replace(l.state, 'FreshnessState.', '') as state,\n       l.since,\n       k.last_materialization_timestamp as last_written\n  from latest l\n  left join asset_keys k on k.asset_key = l.asset_key\n where l.state <> 'FreshnessState.NOT_APPLICABLE'\n   -- Replaced by other lanes, so their last state stands for ever. The alert names the same four.\n   and l.asset_key not in ('[\"raw_price_bars\"]', '[\"price_bar\"]',\n                           '[\"raw_nasdaq_earnings\"]', '[\"nasdaq_earnings\"]')\n order by (l.state = 'FreshnessState.FAIL') desc, l.since desc"
     }
    ],
    "fieldConfig": {
