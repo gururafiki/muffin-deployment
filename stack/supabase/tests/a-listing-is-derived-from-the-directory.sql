@@ -1,23 +1,22 @@
 -- A tracked security's listings are derived from the directory, with one primary line each.
 --
--- WHY THIS EXISTS. `market.listing` was written only by edge functions that retired on
--- 2026-09-26, and it supplies 11,547 securities' currency and the display symbol. Its replacement,
--- `security_listing`, is a join the database can answer: the directory lines of each tracked share
--- class. Migration 20260927000000 answers it in `market.derive_security_listing()`.
+-- WHY THIS EXISTS. A company's listings are a join the database can answer: the directory lines of
+-- its share class. `market.derive_security_listing()` answers it, and `market.listing`, the view the
+-- display symbol and the redirects are read from, shows what it stored.
 --
 -- Each fixture makes one rule the only thing deciding its answer:
 --
---   T927 held symbol      the held yfinance symbol names a FOREIGN line; it beats both the legacy
---                         primary venue and the home venue
+--   T927 held symbol      the held yfinance symbol names a FOREIGN line; it beats both the primary
+--                         an earlier run chose and the home venue
 --   T927 spelled apart    the held symbol is `TN-B.ZA`, the directory says `TN/B.ZA` on the
 --                         second-preference venue; only `symbol_match_key` finds it, and without
 --                         it the home venue picks the other line
---   T927 legacy venue     no held symbol; the legacy primary is abroad, and beats the home venue
---   T927 home venue       no held symbol, no legacy; preference 1 wins, although the other home
+--   T927 kept primary     no held symbol; the line already primary is abroad, and beats the home
+--                         venue: with nothing new said about the company, its line does not move
+--   T927 home venue       no held symbol, no primary yet; preference 1 wins, although the other home
 --                         line has the lower FIGI and the foreign line the shorter ticker
 --   T927 abroad only      nothing places it, so it gets NO primary, not an arbitrary line
---   T927 currency         carried to the line the legacy row names, to the only line on a venue,
---                         and to no other line; never overwritten once set
+--   T927 currency         kept on the line that holds it and given to no other
 --   T927 moves primary    a new held symbol moves the flag; the demote runs before the promote
 --   T927 class moves      a line whose class moves to a security that already has a primary
 --                         arrives there NOT primary, or the unique index refuses the move
@@ -46,7 +45,7 @@ on conflict (exch_code) do nothing;
 insert into market.security (security_id, name, security_type_code, country_iso2) values
   ('00000000-0000-0000-0000-000000927a01', 'T927 held symbol',     'equity', 'ZU'),
   ('00000000-0000-0000-0000-000000927a02', 'T927 spelled apart',   'equity', 'ZU'),
-  ('00000000-0000-0000-0000-000000927a03', 'T927 legacy venue',    'equity', 'ZU'),
+  ('00000000-0000-0000-0000-000000927a03', 'T927 kept primary',    'equity', 'ZU'),
   ('00000000-0000-0000-0000-000000927a04', 'T927 home venue',      'equity', 'ZU'),
   ('00000000-0000-0000-0000-000000927a05', 'T927 abroad only',     'equity', 'ZU'),
   ('00000000-0000-0000-0000-000000927a06', 'T927 currency',        'equity', 'ZU'),
@@ -91,14 +90,12 @@ insert into market.security_provider_symbol (security_id, provider_code, symbol)
   ('00000000-0000-0000-0000-000000927a01', 'yfinance', 'TAF.ZF'),
   ('00000000-0000-0000-0000-000000927a02', 'yfinance', 'TN-B.ZA');
 
--- The legacy table: one row per (security, venue).
-insert into market.listing (security_id, exch_code, symbol, provider_symbol, is_primary, source_code, currency_code) values
-  ('00000000-0000-0000-0000-000000927a01', 'T9A', 'TA',   'TA.ZA',   true,  'openfigi', 'ZUA'),
-  ('00000000-0000-0000-0000-000000927a03', 'T9F', 'TBF',  'TBF.ZF',  true,  'openfigi', 'ZFA'),
-  -- names E1 by symbol, so E2 on the same venue must not inherit it
-  ('00000000-0000-0000-0000-000000927a06', 'T9A', 'TE',   'TE.ZA',   true,  'openfigi', 'ZUA'),
-  -- a stale symbol, but E3 is the security's only line on the venue
-  ('00000000-0000-0000-0000-000000927a06', 'T9F', 'OLDE', 'OLDE.ZF', false, 'openfigi', 'ZFA');
+-- What an earlier run stored: a primary abroad, and one line's currency.
+insert into market.security_listing (figi, security_id, is_primary, currency_code) values
+  ('BBGT927B2', '00000000-0000-0000-0000-000000927a03', true,  null),
+  -- the security has a held symbol naming another line, so this one gives its flag up
+  ('BBGT927A1', '00000000-0000-0000-0000-000000927a01', true,  null),
+  ('BBGT927E1', '00000000-0000-0000-0000-000000927a06', true,  'ZUA');
 
 -- A primary per security, as one row each, for the assertions below.
 create temp view t927_primary as
@@ -138,8 +135,8 @@ begin
   r := market.derive_security_listing();
   reset role;
 
-  if (r->>'inserted')::int <> 18 then
-    raise exception 'expected 18 lines stored, got %', r;
+  if (r->>'inserted')::int <> 15 then
+    raise exception 'expected 15 lines stored beside the 3 held, got %', r;
   end if;
 
   select string_agg(format('%s -> %s', name, coalesce(figi, 'none')), '; ' order by name) into bad
@@ -147,7 +144,7 @@ begin
    where (name, coalesce(figi, 'none')) not in (
      ('T927 held symbol',      'BBGT927A2'),
      ('T927 spelled apart',    'BBGT927N1'),
-     ('T927 legacy venue',     'BBGT927B2'),
+     ('T927 kept primary',     'BBGT927B2'),
      ('T927 home venue',       'BBGT927C2'),
      ('T927 abroad only',      'none'),
      ('T927 currency',         'BBGT927E1'),
@@ -158,17 +155,17 @@ begin
   if bad is not null then
     raise exception 'wrong primary line: %', bad;
   end if;
-  raise notice 'ok  the primary is the line we price, then the legacy venue, then the home venue, else none';
+  raise notice 'ok  the primary is the line we price, then the one it has, then the home venue, else none';
 
   select string_agg(format('%s=%s', figi, coalesce(currency_code, 'null')), ' ' order by figi) into bad
     from market.security_listing
    where figi in ('BBGT927E1', 'BBGT927E2', 'BBGT927E3')
      and (figi, coalesce(currency_code, 'null')) not in
-         (('BBGT927E1', 'ZUA'), ('BBGT927E2', 'null'), ('BBGT927E3', 'ZFA'));
+         (('BBGT927E1', 'ZUA'), ('BBGT927E2', 'null'), ('BBGT927E3', 'null'));
   if bad is not null then
     raise exception 'a currency went to the wrong line: %', bad;
   end if;
-  raise notice 'ok  a currency goes to the line its legacy row names, or the only line on the venue';
+  raise notice 'ok  a line keeps its currency and gives it to no other line';
 end $$;
 
 -- 2. A second run writes nothing.

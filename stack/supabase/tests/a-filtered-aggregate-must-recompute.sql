@@ -15,6 +15,7 @@
 \set ON_ERROR_STOP on
 
 begin;
+\i stack/supabase/tests/fixtures/listing.sql
 
 insert into market.security_type (code, name) values ('equity','Equity') on conflict do nothing;
 insert into market.data_source (code, name, priority) values ('yfinance','yfinance',100) on conflict (code) do nothing;
@@ -63,7 +64,7 @@ begin
     insert into market.security (security_id, name, security_type_code, country_iso2, currency_code, market_cap)
       values (ids[i], 'T80 ' || sym[i], 'equity', iso[i], 'USD', cap[i])
       on conflict (security_id) do nothing;
-    insert into market.listing (security_id, exch_code, symbol, provider_symbol, is_primary, source_code)
+    insert into listing_fixture (security_id, exch_code, symbol, provider_symbol, is_primary, source_code)
       values (ids[i], 'ZG', sym[i], sym[i], true, 'yfinance') on conflict do nothing;
     insert into market.security_taxonomy (security_id, node_id, source_code, as_of)
       select ids[i], node_id, 'yfinance', now() from market.taxonomy_node
@@ -281,7 +282,7 @@ insert into market.security (security_id, name, security_type_code, country_iso2
   ('00000000-0000-0000-0000-000000008012', 'T80 Riser', 'equity', 'ZG', 'USD',  10e9),
   ('00000000-0000-0000-0000-000000008013', 'T80 Crash', 'equity', 'ZG', 'USD',  20e9)
 on conflict (security_id) do nothing;
-insert into market.listing (security_id, exch_code, symbol, provider_symbol, is_primary, source_code) values
+insert into listing_fixture (security_id, exch_code, symbol, provider_symbol, is_primary, source_code) values
   ('00000000-0000-0000-0000-000000008011','ZG','WHALE','WHALE',true,'yfinance'),
   ('00000000-0000-0000-0000-000000008012','ZG','RISER','RISER',true,'yfinance'),
   ('00000000-0000-0000-0000-000000008013','ZG','CRASH','CRASH',true,'yfinance')

@@ -19,6 +19,7 @@
 \set ON_ERROR_STOP on
 
 begin;
+\i stack/supabase/tests/fixtures/listing.sql
 
 insert into market.security_type (code, name) values ('equity','Equity') on conflict do nothing;
 insert into market.countries (iso2, name, flag, drillable) values
@@ -56,7 +57,7 @@ insert into market.security_identifier (security_id, kind_code, value) values
 on conflict (kind_code, value) do nothing;
 
 -- EVERY listing symbol is a vendor abbreviation, so nothing here can pass by accident.
-insert into market.listing (security_id, exch_code, symbol, is_primary) values
+insert into listing_fixture (security_id, exch_code, symbol, is_primary) values
   ('00000000-0000-0000-0000-000000190a01','IN','T190SUEL', true),
   ('00000000-0000-0000-0000-000000190a02','IN','T190HUVR', true),
   ('00000000-0000-0000-0000-000000190a03','IN','T190NONE', true),

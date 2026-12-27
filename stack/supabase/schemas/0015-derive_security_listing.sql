@@ -12,7 +12,7 @@ declare
   v_demoted    integer;
   v_promoted   integer;
   v_by_symbol  integer;
-  v_by_legacy  integer;
+  v_by_kept    integer;
   v_by_home    integer;
   v_currency   integer;
 begin
@@ -21,8 +21,7 @@ begin
   -- say so as a NOTICE on every ordinary call.
   if to_regclass('pg_temp.derived_line') is not null then drop table pg_temp.derived_line; end if;
   create temp table derived_line on commit drop as
-  select v.figi, i.security_id, v.exch_code, v.ticker, v.provider_symbol, v.last_seen_at,
-         count(*) over (partition by i.security_id, v.exch_code) as lines_on_venue
+  select v.figi, i.security_id, v.exch_code, v.ticker, v.provider_symbol, v.last_seen_at
     from market.venue_listing v
     join market.security_identifier i
       on i.kind_code = 'share_class_figi' and i.value = v.share_class_figi
@@ -35,27 +34,14 @@ begin
   --    security may already have one, and the partial unique index would refuse the move.
   with written as (
     insert into market.security_listing as sl
-           (figi, security_id, currency_code, first_seen_at, last_seen_at)
-    select l.figi, l.security_id,
-           (select lg.currency_code
-              from market.listing lg
-             where lg.security_id = l.security_id
-               and lg.exch_code   = l.exch_code
-               and lg.currency_code is not null
-               and (lg.provider_symbol = l.provider_symbol
-                    or lg.symbol = l.ticker
-                    or l.lines_on_venue = 1)
-             order by (lg.provider_symbol = l.provider_symbol) desc nulls last, lg.is_primary desc
-             limit 1),
-           now(), coalesce(l.last_seen_at, now())
+           (figi, security_id, first_seen_at, last_seen_at)
+    select l.figi, l.security_id, now(), coalesce(l.last_seen_at, now())
       from derived_line l
     on conflict (figi) do update
        set security_id   = excluded.security_id,
            is_primary    = sl.is_primary and sl.security_id = excluded.security_id,
-           currency_code = coalesce(sl.currency_code, excluded.currency_code),
            last_seen_at  = excluded.last_seen_at
      where sl.security_id is distinct from excluded.security_id
-        or (sl.currency_code is null and excluded.currency_code is not null)
         or sl.last_seen_at is distinct from excluded.last_seen_at
     returning (xmax = 0) as inserted
   )
@@ -70,12 +56,13 @@ begin
                       where l.figi = sl.figi and l.security_id = sl.security_id);
   get diagnostics v_retracted = row_count;
 
-  -- 4. Choose one primary per security, by the rules in the header.
+  -- 4. Choose one primary per security: the line whose symbol we hold, else the one it already
+  --    has, else its home venue's. A company nothing new is said about keeps its line.
   if to_regclass('pg_temp.derived_primary') is not null then drop table pg_temp.derived_primary; end if;
   create temp table derived_primary on commit drop as
   select distinct on (l.security_id) l.security_id, l.figi,
          case when m.held > 0 then 'held symbol'
-              when lp.exch_code is not null then 'legacy primary venue'
+              when k.figi is not null then 'already primary'
               else 'home venue' end as reason
     from derived_line l
     join market.security s on s.security_id = l.security_id
@@ -86,19 +73,19 @@ begin
                   when market.symbol_match_key(p.symbol)
                        = market.symbol_match_key(l.provider_symbol) then 1
                   else 0 end as held) m
-    left join market.listing lp
-           on lp.security_id = l.security_id and lp.is_primary and lp.exch_code = l.exch_code
+    left join market.security_listing k
+           on k.figi = l.figi and k.security_id = l.security_id and k.is_primary
     left join market.exchange e
            on e.exch_code = l.exch_code
           and e.country_iso2 = coalesce(s.provider_country_iso2, s.country_iso2)
-   where m.held > 0 or lp.exch_code is not null or e.exch_code is not null
-   order by l.security_id, m.held desc, (lp.exch_code is not null) desc,
+   where m.held > 0 or k.figi is not null or e.exch_code is not null
+   order by l.security_id, m.held desc, (k.figi is not null) desc,
             e.preference nulls last, length(l.ticker), l.figi;
 
   select count(*) filter (where reason = 'held symbol'),
-         count(*) filter (where reason = 'legacy primary venue'),
+         count(*) filter (where reason = 'already primary'),
          count(*) filter (where reason = 'home venue')
-    into v_by_symbol, v_by_legacy, v_by_home
+    into v_by_symbol, v_by_kept, v_by_home
     from derived_primary;
 
   -- 5. Move the flag in TWO statements, demote first. The unique index on (security_id) where
@@ -126,9 +113,9 @@ begin
     'changed', v_changed,
     'retracted', v_retracted,
     'primary_by_symbol', v_by_symbol,
-    'primary_by_legacy_venue', v_by_legacy,
+    'primary_kept', v_by_kept,
     'primary_by_home_venue', v_by_home,
-    'without_primary', v_securities - v_by_symbol - v_by_legacy - v_by_home,
+    'without_primary', v_securities - v_by_symbol - v_by_kept - v_by_home,
     'primaries_demoted', v_demoted,
     'primaries_promoted', v_promoted,
     'with_currency', v_currency);

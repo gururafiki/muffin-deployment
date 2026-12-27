@@ -16,6 +16,7 @@
 \set ON_ERROR_STOP on
 
 begin;
+\i stack/supabase/tests/fixtures/listing.sql
 
 insert into market.security_type (code, name) values ('equity', 'Equity'), ('bond', 'Bond')
   on conflict do nothing;
@@ -32,7 +33,7 @@ insert into market.security (security_id, name, security_type_code, currency_cod
   ('00000000-0000-0000-0000-000000007502', 'T75 Bond', 'bond', 'EUR')
 on conflict (security_id) do nothing;
 
-insert into market.listing (security_id, exch_code, symbol, provider_symbol, is_primary, source_code, currency_code) values
+insert into listing_fixture (security_id, exch_code, symbol, provider_symbol, is_primary, source_code, currency_code) values
   ('00000000-0000-0000-0000-000000007501', 'IT', 'T75DL', 'T75DL.TA', true,  'openfigi', 'ILS'),
   ('00000000-0000-0000-0000-000000007501', 'US', 'T75DL', 'T75DL',    false, 'openfigi', 'USD')
 on conflict do nothing;
@@ -82,10 +83,12 @@ end $$;
 -- 4. WRITING ONE LISTING DOES NOT DISTURB THE OTHER — the collision made impossible, not merely
 --    detected. This is what the ingest now does: it fetched by a symbol, so it writes to that
 --    symbol's listing.
-update market.listing
+update market.security_listing sl
    set currency_code = 'USD'
- where security_id = '00000000-0000-0000-0000-000000007501'
-   and provider_symbol = 'T75DL';
+  from market.venue_listing v
+ where v.figi = sl.figi
+   and sl.security_id = '00000000-0000-0000-0000-000000007501'
+   and v.provider_symbol = 'T75DL';
 
 do $$
 declare c text;

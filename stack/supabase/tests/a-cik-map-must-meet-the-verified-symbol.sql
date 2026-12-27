@@ -27,6 +27,7 @@
 \set ON_ERROR_STOP on
 
 begin;
+\i stack/supabase/tests/fixtures/listing.sql
 
 -- Two US venues (SEC's population) and a foreign one, which must never be consulted.
 insert into market.exchange (exch_code, country_iso2, suffix)
@@ -59,7 +60,7 @@ insert into market.security_identifier (security_id, kind_code, value) values
   ('00000000-0000-0000-0000-000000188a06', 'ticker', 'T188S/A')
 on conflict (kind_code, value) do nothing;
 
-insert into market.listing (security_id, exch_code, symbol, is_primary) values
+insert into listing_fixture (security_id, exch_code, symbol, is_primary) values
   ('00000000-0000-0000-0000-000000188a01', 'US', 'T188ORD', true),
   -- The symbol the market actually uses, and the one SEC knows.
   ('00000000-0000-0000-0000-000000188a02', 'US', 'T188-B',  true),
