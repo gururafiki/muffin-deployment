@@ -1,0 +1,23 @@
+-- China's reports are read again with the reader that takes the year and the unit from the report.
+--
+-- FOUR DEFECTS, measured on production's 54,847 full reports on 2026-12-26:
+--   - THE UNIT. 346 company-years, in 257 companies, are stored a thousand or more times off the
+--     company's own median, most of them too large: figures in yuan under a line saying ten thousands,
+--     or a unit misspelt or cut by a line's end. Every split adds up, because its total was misread the
+--     same way. The report's key figures state its revenue, and the split is now held to that.
+--   - THE YEAR. About 640 reports are filed under the year before or earlier, from a cover that kept
+--     last year's title. A report's year is now held against the day it was published.
+--   - THE LAYOUT. About 2,600 reports, most of FY2012 to FY2014, read into nothing: their tables have
+--     no heading the reader knew. They are found by their figures now.
+--   - TWICE THE REVENUE. A last row naming the company itself is the total (China Coal, every year), and
+--     two lists printed as one are two splits (Yili FY2005).
+--
+-- EVERY REPORT, NOT A LIST. `security_segment` has no accession in its key and a report never takes a
+-- newer filing's rows, so a misdated report holds the year its predecessor should have. A newer filing
+-- blocks an older one only while it was read at the current version (muffin-ingest#311), so raising
+-- the version frees every such year without deleting a row first.
+--
+-- 38,617 of the reports are held whole, so reading them again asks CNINFO for nothing. The 16,200 never
+-- asked for were due before this and stay due. APPLIED AFTER THE ROLL of the reader. Idempotent.
+
+update market.segment_parser set version = 28 where regulator = 'cninfo' and version < 28;
