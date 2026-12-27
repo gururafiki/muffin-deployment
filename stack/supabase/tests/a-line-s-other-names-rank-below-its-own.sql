@@ -72,7 +72,8 @@ begin
                                              ('short_term_debt', 'us-gaap'))
            group by metric_code, taxonomy) o;
   if got is distinct from
-       'cost_of_revenue: CostOfRevenue > CostOfGoodsAndServicesSold; '
+       'cost_of_revenue: CostOfRevenue > CostOfGoodsAndServicesSold'
+       || ' > CostOfGoodsAndServiceExcludingDepreciationDepletionAndAmortization; '
        || 'depreciation: DepreciationAmortizationAndAccretionNet > DepreciationDepletionAndAmortization'
        || ' > DepreciationAndAmortization > Depreciation; '
        || 'net_income: ProfitLossAttributableToOwnersOfParent > ProfitLoss; '
