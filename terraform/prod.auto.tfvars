@@ -48,5 +48,7 @@ boot_volume_size_in_gbs = 95
 # a future OCR reader. At 300 GB that passes the 80% alert; at 340 it ends near 68%.
 # Grown 340 -> 380 on 2026-12-24 (the user's decision; PAID, about $1.70 a month more): Hong Kong's
 # annual reports since 2007, ~6,093 PDFs at 6.4 MB on average, ~39 GB kept whole.
-data_volume_size_in_gbs = 380
+# Grown 380 -> 480 on 2026-12-27 (the user's decision; PAID, about $4.25 a month more): at 74%, with
+# 40 GB of China's annual reports of 2007-2020 and 18 GB of Brazil's still to come in January.
+data_volume_size_in_gbs = 480
 data_volume_vpus_per_gb = 10
