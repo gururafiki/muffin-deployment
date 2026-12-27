@@ -32,6 +32,7 @@ begin
     ('long_term_debt',       'us-gaap',   'LongTermNotesPayable'),
     ('cash_and_equivalents', 'us-gaap',   'Cash'),
     ('buyback',              'us-gaap',   'PaymentsForRepurchaseOfEquity'),
+    ('cost_of_revenue',      'us-gaap',   'CostOfGoodsAndServiceExcludingDepreciationDepletionAndAmortization'),
     ('revenue',              'us-gaap',   'RevenuesNetOfInterestExpense'),
     ('revenue',              'us-gaap',   'RealEstateRevenueNet'),
     ('revenue',              'us-gaap',   'RegulatedAndUnregulatedOperatingRevenue')
