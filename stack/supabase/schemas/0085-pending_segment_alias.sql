@@ -8,7 +8,13 @@ begin
   end if;
 end $$;
 create view market.pending_segment_alias as
-SELECT c.member_code,
+WITH held AS MATERIALIZED (
+         SELECT fh.security_id,
+            max(fh.weight) AS best_weight
+           FROM market.fund_holding_current fh
+          GROUP BY fh.security_id
+        )
+ SELECT c.member_code,
     min(c.kind) AS kind,
     count(DISTINCT s.issuer_id) AS issuers,
     count(DISTINCT c.security_id) AS securities,
@@ -20,9 +26,7 @@ SELECT c.member_code,
     bool_or(c.member_code ~* '(AllOther|CorporateAndOther|OtherSegment|:Other[A-Z]|:OthersMember|Unallocated|Reconcil|Elimination|Intersegment)'::text) AS is_catch_all
    FROM market.security_segment_spine c
      JOIN market.security s ON s.security_id = c.security_id
-     LEFT JOIN LATERAL ( SELECT max(fh.weight) AS best_weight
-           FROM market.fund_holding_current fh
-          WHERE fh.security_id = c.security_id) h ON true
+     LEFT JOIN held h ON h.security_id = c.security_id
   WHERE c.concept_code IS NULL AND (c.kind = ANY (ARRAY['product'::text, 'business'::text]))
   GROUP BY c.member_code
   ORDER BY (bool_or(c.member_code ~* '(AllOther|CorporateAndOther|OtherSegment|:Other[A-Z]|:OthersMember|Unallocated|Reconcil|Elimination|Intersegment)'::text)), (max(COALESCE(h.best_weight, 0::numeric))) DESC NULLS LAST, (max(c.revenue_share_pct)) DESC NULLS LAST, c.member_code;

@@ -1,7 +1,7 @@
 {
  "uid": "muffin-pipeline",
  "title": "Muffin \u2014 Pipeline",
- "description": "Is the ingestion actually working? Backlog depth, run outcomes and what each run did. Everything here comes from market.refresh_run / backlog_sample, which are SAMPLES \u2014 the live pending_* views cost ~8.4s to count (pending_prices alone is 5.4s, over the 8s statement timeout), so no panel may query them directly.",
+ "description": "Is the ingestion working? Every panel reads Dagster's own run storage, so a new lane, job or check appears here by itself. The database's three samples (coverage, data quality, the universe) have their own dashboards.",
  "schemaVersion": 39,
  "version": 1,
  "editable": true,
@@ -16,225 +16,29 @@
  "timepicker": {},
  "panels": [
   {
-   "type": "timeseries",
-   "title": "Total work outstanding",
-   "description": "Every backlog added together. The shape is the question: a line that descends is draining, a flat line with successful runs underneath it is the stall this system has hit five times.",
+   "type": "table",
+   "title": "Lanes against their deadline",
+   "description": "Every Dagster asset's freshness, the late ones first, from the record Dagster's own daemon keeps. `since` is when it last changed state: a lane that has been PASS since October has never been late since. The alert 'A Dagster lane is past its deadline' counts the FAIL rows. An asset that was removed from the code keeps its last state (raw_price_bars, price_bar, raw_nasdaq_earnings, nasdaq_earnings).",
    "gridPos": {
-    "h": 7,
+    "h": 9,
     "w": 24,
     "x": 0,
     "y": 0
    },
    "datasource": {
     "type": "postgres",
-    "uid": "muffin-postgres"
+    "uid": "muffin-dagster"
    },
    "targets": [
     {
      "refId": "A",
      "datasource": {
       "type": "postgres",
-      "uid": "muffin-postgres"
-     },
-     "format": "time_series",
-     "rawQuery": true,
-     "rawSql": "select sampled_at as time, sum(depth) as \"all backlogs\"\n  from market.backlog_sample\n where $__timeFilter(sampled_at) and error is null\n group by sampled_at order by sampled_at"
-    }
-   ],
-   "fieldConfig": {
-    "defaults": {
-     "custom": {
-      "lineWidth": 2,
-      "fillOpacity": 8,
-      "showPoints": "always",
-      "pointSize": 6,
-      "spanNulls": true
-     }
-    },
-    "overrides": []
-   }
-  },
-  {
-   "type": "timeseries",
-   "title": "Backlog depth by resource",
-   "description": "Per backlog. A FLAT line here while the matching resource reports ok is the signature to recognise \u2014 see the 'backlog is not draining' alert.\n\nIT USED TO FILTER THE INFORMATIVE CASE AWAY. Measured 2026-08-28: that filter hid 7 backlogs that had reached zero \u2014 so a queue DRAINING COMPLETELY looked identical to a series that had never existed. A panel that drops the zero row deletes exactly the state it exists to reveal \u2014 the same defect as the cross table's `limit 60`, which hid the United States because the US is well covered and the list was sorted worst-first.",
-   "gridPos": {
-    "h": 9,
-    "w": 16,
-    "x": 0,
-    "y": 7
-   },
-   "datasource": {
-    "type": "postgres",
-    "uid": "muffin-postgres"
-   },
-   "targets": [
-    {
-     "refId": "A",
-     "datasource": {
-      "type": "postgres",
-      "uid": "muffin-postgres"
-     },
-     "format": "time_series",
-     "rawQuery": true,
-     "rawSql": "select sampled_at as time, backlog as metric, depth as value\n  from market.backlog_sample\n where $__timeFilter(sampled_at) and error is null\n order by sampled_at"
-    }
-   ],
-   "fieldConfig": {
-    "defaults": {
-     "custom": {
-      "lineWidth": 2,
-      "fillOpacity": 8,
-      "showPoints": "always",
-      "pointSize": 6,
-      "spanNulls": true
-     }
-    },
-    "overrides": []
-   }
-  },
-  {
-   "type": "timeseries",
-   "title": "Backlogs that could not be counted",
-   "description": "NULL depth is NOT zero. A view that has started timing out would read as drained if its failure were recorded as an empty result \u2014 the same confusion between 'refused' and 'has nothing' that this pipeline has hit six times. Anything appearing here needs looking at.",
-   "gridPos": {
-    "h": 9,
-    "w": 8,
-    "x": 16,
-    "y": 7
-   },
-   "datasource": {
-    "type": "postgres",
-    "uid": "muffin-postgres"
-   },
-   "targets": [
-    {
-     "refId": "A",
-     "datasource": {
-      "type": "postgres",
-      "uid": "muffin-postgres"
-     },
-     "format": "time_series",
-     "rawQuery": true,
-     "rawSql": "select sampled_at as time, backlog as metric, duration_ms as value\n  from market.backlog_sample\n where $__timeFilter(sampled_at) and error is not null\n order by sampled_at"
-    }
-   ],
-   "fieldConfig": {
-    "defaults": {
-     "custom": {
-      "lineWidth": 2,
-      "fillOpacity": 8,
-      "showPoints": "always",
-      "pointSize": 6,
-      "spanNulls": true
-     },
-     "unit": "ms"
-    },
-    "overrides": []
-   }
-  },
-  {
-   "type": "timeseries",
-   "title": "Run outcomes",
-   "description": "`skipped` is a SUCCESS \u2014 the TTL guard found the data fresh. But a resource that ONLY ever skips is not working, which is why the two are separate series rather than one 'ok'.",
-   "gridPos": {
-    "h": 8,
-    "w": 12,
-    "x": 0,
-    "y": 16
-   },
-   "datasource": {
-    "type": "postgres",
-    "uid": "muffin-postgres"
-   },
-   "targets": [
-    {
-     "refId": "A",
-     "datasource": {
-      "type": "postgres",
-      "uid": "muffin-postgres"
-     },
-     "format": "time_series",
-     "rawQuery": true,
-     "rawSql": "select date_trunc('hour', started_at) as time,\n       case when not ok then 'failed' when skipped then 'skipped' else 'ran' end as metric,\n       count(*) as value\n  from market.refresh_run\n where $__timeFilter(started_at)\n group by 1, 2 order by 1"
-    }
-   ],
-   "fieldConfig": {
-    "defaults": {
-     "custom": {
-      "lineWidth": 2,
-      "fillOpacity": 8,
-      "showPoints": "always",
-      "pointSize": 6,
-      "spanNulls": true
-     }
-    },
-    "overrides": []
-   }
-  },
-  {
-   "type": "timeseries",
-   "title": "Rows written per resource",
-   "description": "Throughput \u2014 but read it beside the backlog panel. A `written` that looks healthy while the backlog is flat means the page is not advancing: derive_security_metrics returned 'written: 7386' twice, byte-identical, doing the same work forever.\n\nIT USED TO FILTER THE INFORMATIVE CASE AWAY. Measured 2026-08-28: that filter hid 53 runs across 7 resources \u2014 including security-corporate-actions, which sat at written=0 for seven consecutive runs while silently rate-limited. A throughput chart that cannot draw a zero cannot show a resource that stopped working. A panel that drops the zero row deletes exactly the state it exists to reveal \u2014 the same defect as the cross table's `limit 60`, which hid the United States because the US is well covered and the list was sorted worst-first.",
-   "gridPos": {
-    "h": 8,
-    "w": 12,
-    "x": 12,
-    "y": 16
-   },
-   "datasource": {
-    "type": "postgres",
-    "uid": "muffin-postgres"
-   },
-   "targets": [
-    {
-     "refId": "A",
-     "datasource": {
-      "type": "postgres",
-      "uid": "muffin-postgres"
-     },
-     "format": "time_series",
-     "rawQuery": true,
-     "rawSql": "select date_trunc('hour', started_at) as time, resource as metric, sum(written) as value\n  from market.refresh_run\n where $__timeFilter(started_at)\n group by 1, 2 order by 1"
-    }
-   ],
-   "fieldConfig": {
-    "defaults": {
-     "custom": {
-      "lineWidth": 2,
-      "fillOpacity": 8,
-      "showPoints": "always",
-      "pointSize": 6,
-      "spanNulls": true
-     }
-    },
-    "overrides": []
-   }
-  },
-  {
-   "type": "table",
-   "title": "Time since each resource last succeeded",
-   "description": "The pg_cron rotation gives each resource a turn every ~3.2 hours (38 resources, one every 5 minutes), so anything over 8 hours is two missed sweeps and is what the alert fires on. This previously said 'the warm-up runs every 3 hours, so anything over 12' \u2014 the GitHub workflow it described was deleted when the scheduler moved into the database.",
-   "gridPos": {
-    "h": 10,
-    "w": 12,
-    "x": 0,
-    "y": 24
-   },
-   "datasource": {
-    "type": "postgres",
-    "uid": "muffin-postgres"
-   },
-   "targets": [
-    {
-     "refId": "A",
-     "datasource": {
-      "type": "postgres",
-      "uid": "muffin-postgres"
+      "uid": "muffin-dagster"
      },
      "format": "table",
      "rawQuery": true,
-     "rawSql": "select resource,\n       round(extract(epoch from (now() - max(finished_at) filter (where ok))) / 3600.0, 1)\n         as \"hours since ok\",\n       max(finished_at) filter (where ok) as \"last success\"\n  from market.refresh_run\n where started_at > now() - interval '30 days'\n group by resource\n order by 2 desc nulls first"
+     "rawSql": "with latest as (\n  select distinct on (asset_key) asset_key, \"timestamp\" as since,\n         event::jsonb #>> '{dagster_event,event_specific_data,new_state,__enum__}' as state\n    from event_logs\n   where dagster_event_type = 'FRESHNESS_STATE_CHANGE'\n   order by asset_key, id desc)\nselect trim(both '[]\"' from l.asset_key) as asset,\n       replace(l.state, 'FreshnessState.', '') as state,\n       l.since,\n       k.last_materialization_timestamp as last_written\n  from latest l\n  left join asset_keys k on k.asset_key = l.asset_key\n where l.state <> 'FreshnessState.NOT_APPLICABLE'\n order by (l.state = 'FreshnessState.FAIL') desc, l.since desc"
     }
    ],
    "fieldConfig": {
@@ -246,276 +50,6 @@
     },
     "overrides": []
    }
-  },
-  {
-   "type": "table",
-   "title": "Recent failures",
-   "description": "The reason, not just the fact. Since 2026-08-13 an application failure answers 200 with `ok:false`; a bare 502 with no body means the WORKER died \u2014 look at memory, not at error handling.",
-   "gridPos": {
-    "h": 10,
-    "w": 12,
-    "x": 12,
-    "y": 24
-   },
-   "datasource": {
-    "type": "postgres",
-    "uid": "muffin-postgres"
-   },
-   "targets": [
-    {
-     "refId": "A",
-     "datasource": {
-      "type": "postgres",
-      "uid": "muffin-postgres"
-     },
-     "format": "table",
-     "rawQuery": true,
-     "rawSql": "select started_at as \"when\", resource, http_status as \"http\", left(error, 160) as error\n  from market.refresh_run\n where $__timeFilter(started_at) and not ok\n order by started_at desc limit 100"
-    }
-   ],
-   "fieldConfig": {
-    "defaults": {
-     "custom": {
-      "lineWidth": 1,
-      "fillOpacity": 8
-     }
-    },
-    "overrides": []
-   }
-  },
-  {
-   "type": "timeseries",
-   "title": "Provider throttle pressure",
-   "description": "THE BINDING CONSTRAINT, AND IT REPORTS GREEN EVERYWHERE ELSE. A throttled provider is not an error: it is a SUCCESSFUL run carrying a throttledOut flag, so 'Run outcomes' and 'Recent failures' both look healthy during it. Measured 2026-08-28: 4 errored runs in two days, ZERO with a throttle signature in the error text. http-cache cannot see it either, because yfinance calls made inside openbb-api never traverse it. This panel is the only view of the limit that governs the whole pipeline. Over-driving it once negative-cached ~8,300 securities as permanently unanswerable in a single afternoon. Note throttledOut is a BOOLEAN flag, not a count \u2014 it is counted as runs affected.",
-   "gridPos": {
-    "h": 7,
-    "w": 24,
-    "x": 0,
-    "y": 34
-   },
-   "datasource": {
-    "type": "postgres",
-    "uid": "muffin-postgres"
-   },
-   "fieldConfig": {
-    "defaults": {
-     "custom": {
-      "lineWidth": 2,
-      "fillOpacity": 8,
-      "showPoints": "always",
-      "pointSize": 6,
-      "spanNulls": true
-     }
-    },
-    "overrides": []
-   },
-   "targets": [
-    {
-     "refId": "A",
-     "format": "time_series",
-     "rawSql": "select date_trunc('hour', started_at) as time, resource || ' \u00b7 throttled' as metric,\n       count(*) filter (where (report->>'throttledOut')::boolean) as value\n  from market.refresh_run\n where $__timeFilter(started_at) and jsonb_typeof(report->'throttledOut') = 'boolean'\n group by 1, 2 having count(*) filter (where (report->>'throttledOut')::boolean) > 0\nunion all\nselect date_trunc('hour', started_at), resource || ' \u00b7 batches failed',\n       sum((report->>'batchesFailed')::bigint)\n  from market.refresh_run\n where $__timeFilter(started_at) and jsonb_typeof(report->'batchesFailed') = 'number'\n group by 1, 2 having sum((report->>'batchesFailed')::bigint) > 0\nunion all\nselect date_trunc('hour', started_at), resource || ' \u00b7 cut by deadline',\n       sum((report->>'skippedByDeadline')::bigint)\n  from market.refresh_run\n where $__timeFilter(started_at) and jsonb_typeof(report->'skippedByDeadline') = 'number'\n group by 1, 2 having sum((report->>'skippedByDeadline')::bigint) > 0\n order by 1",
-     "datasource": {
-      "type": "postgres",
-      "uid": "muffin-postgres"
-     }
-    }
-   ]
-  },
-  {
-   "type": "timeseries",
-   "title": "Worker budget headroom \u2014 seconds used of the 90s limit",
-   "description": "Recorded on every run since migration 127 and plotted nowhere until now. The worker budget is 90s (ours, in functions/main/index.ts \u2014 not a platform ceiling). Measured 2026-08-28: security-performance p95 68.8s / max 70.2s, security-price-history 65.1s. security-performance has been KILLED before, and a killed worker never calls finish_refresh \u2014 it holds the in-flight lock for ~2 minutes, so the next call answers 'skipped: fresh or in flight' and reads as an ordinary TTL skip rather than wreckage. The 90s line turns that from a post-mortem into a prediction. Only resources above 20s are drawn; the rest are noise.",
-   "gridPos": {
-    "h": 7,
-    "w": 24,
-    "x": 0,
-    "y": 41
-   },
-   "datasource": {
-    "type": "postgres",
-    "uid": "muffin-postgres"
-   },
-   "fieldConfig": {
-    "defaults": {
-     "custom": {
-      "lineWidth": 2,
-      "fillOpacity": 8,
-      "showPoints": "always",
-      "pointSize": 6,
-      "spanNulls": true,
-      "thresholdsStyle": {
-       "mode": "line"
-      }
-     },
-     "unit": "s",
-     "thresholds": {
-      "mode": "absolute",
-      "steps": [
-       {
-        "color": "green",
-        "value": null
-       },
-       {
-        "color": "orange",
-        "value": 70
-       },
-       {
-        "color": "red",
-        "value": 90
-       }
-      ]
-     }
-    },
-    "overrides": []
-   },
-   "targets": [
-    {
-     "refId": "A",
-     "format": "time_series",
-     "rawSql": "select date_trunc('hour', started_at) as time, resource as metric,\n       max(duration_ms) / 1000.0 as value\n  from market.refresh_run\n where $__timeFilter(started_at) and duration_ms is not null\n group by 1, 2 having max(duration_ms) > 20000\n order by 1",
-     "datasource": {
-      "type": "postgres",
-      "uid": "muffin-postgres"
-     }
-    }
-   ]
-  },
-  {
-   "type": "timeseries",
-   "title": "Scheduler (pg_cron)",
-   "description": "pg_cron is now the ONLY thing driving this pipeline, and its failure mode is silent: the data stops being refreshed while every count stays plausible for days. These metrics were being sampled and NO dashboard read them \u2014 an alert fired against a series with nothing to look at. ticks_1h should sit near 13 (12 rotation + 1 observability); minutes_since_tick above 30 means it has stopped.",
-   "gridPos": {
-    "h": 7,
-    "w": 24,
-    "x": 0,
-    "y": 48
-   },
-   "datasource": {
-    "type": "postgres",
-    "uid": "muffin-postgres"
-   },
-   "fieldConfig": {
-    "defaults": {
-     "custom": {
-      "lineWidth": 2,
-      "fillOpacity": 8,
-      "showPoints": "always",
-      "pointSize": 6,
-      "spanNulls": true
-     }
-    },
-    "overrides": []
-   },
-   "targets": [
-    {
-     "refId": "A",
-     "format": "time_series",
-     "rawSql": "select sampled_at as time, metric, value\n  from market.universe_sample\n where $__timeFilter(sampled_at) and metric like 'scheduler.%'\n order by sampled_at",
-     "datasource": {
-      "type": "postgres",
-      "uid": "muffin-postgres"
-     }
-    }
-   ]
-  },
-  {
-   "type": "table",
-   "title": "Backlog drain rate \u2014 is it moving, and is it moving for the right reason?",
-   "description": "THE DERIVATIVE, WHICH IS THE SIGNAL `written` ONLY PRETENDS TO BE. Two live stalls were found by eye on 2026-08-28 \u2014 security-statements returned `written: 240, remaining: 8668` byte-identical on five consecutive runs. The depth was in backlog_sample the whole time and nothing computed a rate, so the chart drew a flat line and no alert could fire on 'flat'.\n\nFLAT with a non-zero depth is the stall signature (seven occurrences). draining_by_marking is the 2026-08-13 signature, where a backlog empties by negative-caching rather than by working: ~8,300 securities were marked permanently unanswerable while every count read as progress. Its depth curve is IDENTICAL to a healthy drain \u2014 only the negative cache distinguishes them, which is why the two rates are shown together.",
-   "gridPos": {
-    "h": 9,
-    "w": 24,
-    "x": 0,
-    "y": 55
-   },
-   "datasource": {
-    "type": "postgres",
-    "uid": "muffin-postgres"
-   },
-   "fieldConfig": {
-    "defaults": {},
-    "overrides": [
-     {
-      "matcher": {
-       "id": "byName",
-       "options": "state"
-      },
-      "properties": [
-       {
-        "id": "custom.cellOptions",
-        "value": {
-         "type": "color-background"
-        }
-       },
-       {
-        "id": "mappings",
-        "value": [
-         {
-          "type": "value",
-          "options": {
-           "draining_by_marking": {
-            "color": "red",
-            "index": 0
-           },
-           "FLAT": {
-            "color": "orange",
-            "index": 1
-           },
-           "growing": {
-            "color": "yellow",
-            "index": 2
-           },
-           "draining": {
-            "color": "green",
-            "index": 3
-           },
-           "empty": {
-            "color": "text",
-            "index": 4
-           },
-           "insufficient_history": {
-            "color": "text",
-            "index": 5
-           }
-          }
-         }
-        ]
-       }
-      ]
-     }
-    ]
-   },
-   "options": {
-    "sortBy": [
-     {
-      "displayName": "depth",
-      "desc": true
-     }
-    ]
-   },
-   "targets": [
-    {
-     "refId": "A",
-     "format": "table",
-     "datasource": {
-      "type": "postgres",
-      "uid": "muffin-postgres"
-     },
-     "rawSql": "select backlog, state, depth, per_day, cache_per_day, days_to_empty, samples\n  from market.backlog_drain\n order by case state when 'draining_by_marking' then 0 when 'FLAT' then 1 when 'growing' then 2 else 3 end, depth desc"
-    }
-   ]
-  },
-  {
-   "type": "row",
-   "title": "Dagster lanes (ingestion that has left the edge)",
-   "collapsed": false,
-   "gridPos": {
-    "h": 1,
-    "w": 24,
-    "x": 0,
-    "y": 64
-   },
-   "panels": []
   },
   {
    "type": "table",
@@ -525,7 +59,7 @@
     "h": 8,
     "w": 24,
     "x": 0,
-    "y": 65
+    "y": 9
    },
    "datasource": {
     "type": "postgres",
@@ -561,7 +95,7 @@
     "h": 8,
     "w": 12,
     "x": 0,
-    "y": 73
+    "y": 17
    },
    "datasource": {
     "type": "postgres",
@@ -597,7 +131,7 @@
     "h": 8,
     "w": 12,
     "x": 12,
-    "y": 73
+    "y": 17
    },
    "datasource": {
     "type": "postgres",
@@ -637,7 +171,7 @@
     "h": 9,
     "w": 24,
     "x": 0,
-    "y": 81
+    "y": 25
    },
    "datasource": {
     "type": "postgres",
@@ -673,7 +207,7 @@
     "h": 8,
     "w": 24,
     "x": 0,
-    "y": 90
+    "y": 34
    },
    "datasource": {
     "type": "postgres",
