@@ -113,6 +113,11 @@ All reads go through the node (`muffin-reach-deployed-services`): the `dagster` 
 
 ## Why a run failed
 
+**Start with `scripts/failed_runs.sh [hours]`**, above all after a roll: it groups the failed runs by what they
+ran and the error that ended them. A run a restart stopped has no step error. On 2026-12-27, six runs that
+failed on a division by zero were taken for restarts for an hour, because they stood among twenty that
+were, and every company's figures waited.
+
 `scripts/run_events.py` over the run's `STEP_FAILURE` and `ENGINE_EVENT` rows. The exception is in
 `event_specific_data.error`. A run that died before any step (for example, importing definitions)
 has it on an `ENGINE_EVENT`. `user_message` is empty.

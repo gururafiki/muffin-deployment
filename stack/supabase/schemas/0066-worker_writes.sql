@@ -24,7 +24,7 @@ AS $function$
     ('sec_predecessor'), ('fiscal_calendar'), ('fiscal_period'), ('security_statement'),
     ('insider_trade'),
     -- Derived metrics.
-    ('security_metric'), ('ttm_derivation'),
+    ('security_metric'), ('ttm_derivation'), ('derivation_failure'),
     -- Segments.
     ('security_segment'), ('segment_note_table'), ('edinet_document')
 $function$;

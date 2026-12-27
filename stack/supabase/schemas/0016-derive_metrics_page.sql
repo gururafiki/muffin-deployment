@@ -1,39 +1,13 @@
-CREATE OR REPLACE FUNCTION market.derive_security_metrics(p_limit integer DEFAULT NULL::integer)
+CREATE OR REPLACE FUNCTION market.derive_metrics_page()
  RETURNS integer
  LANGUAGE plpgsql
 AS $function$
+-- Works out the metrics of the statements in the temporary table `_src`, which
+-- `market.derive_security_metrics` fills, and marks them done.
 declare
   v_written integer := 0;
   v_extra   integer := 0;
 begin
-  -- The page, chosen by an INDEXED predicate. `derived_at is null` is served by
-  -- `security_statement_underived_idx`; the NOT EXISTS this replaces had to be evaluated per row.
-  create temporary table _src on commit drop as
-  select st.security_id, st.statement, st.period_ending,
-         -- AN UNKNOWN CURRENCY IS WITHHELD, NOT A REASON TO STOP. `security_metric.currency_code`
-         -- references `market.currency`, so one statement labelled with a code that table lacks
-         -- failed the whole page, and every page after it, for every security.
-         (select c.code from market.currency c where c.code = st.currency) as currency,
-         st.source_code,
-         coalesce(st.period_type, 'annual') as period_type,
-         case when lower(coalesce(st.period_type, 'annual')) in ('fy', 'annual') then 'annual'
-              when lower(st.period_type) like 'q%' then 'quarter'
-              else lower(st.period_type) end as metric_period_type,
-         st.fiscal_year,
-         st.fiscal_period,
-         st.as_of,
-         coalesce(st.share_basis, st.as_of::date) as share_basis,
-         1::numeric as share_factor,
-         -- What the share count should come to: a count stated in thousands is a thousand times off it.
-         market.stated(st.data, n.net_income) as net_income,
-         coalesce(market.stated(st.data, n.eps_diluted), market.stated(st.data, n.eps_basic)) as eps,
-         market.lines_to_read(st.source_code, st.statement, st.data) as data
-    from market.security_statement st
-    left join market.share_fields() n on n.source_code = st.source_code and st.statement = 'income'
-   where st.derived_at is null
-   order by st.as_of
-   limit p_limit;
-
   -- WHAT ONE SHARE OF EACH STATEMENT IS ON THE LINE WE PRICE, TODAY. First what a share is: one unit of
   -- the priced line may stand for several of the shares the company reports (migration
   -- 20261227230000). Then the splits since the day the figures were stated. A receipt's own
@@ -48,6 +22,17 @@ begin
                       where u.security_id = src.security_id and u.source_code = src.source_code
                         and (u.applies_from is null or src.period_ending >= u.applies_from)), 1)
    where src.statement = 'income';
+  -- A SHARE THAT STANDS FOR A MILLION OLD ONES SAYS NOTHING ABOUT THEM. Meridian (MRDN) has reverse-split
+  -- five times, 1 for 810 billion together, so its loss of two cents a share in 2011 would read as 16
+  -- billion. Its figures per share and share counts are left out, and any stated before are withdrawn.
+  update _src set share_factor = null
+   where statement = 'income' and (share_factor < 0.000001 or share_factor > 1000000);
+  delete from market.security_metric m
+   using _src src, market.metric c
+   where src.statement = 'income' and src.share_factor is null
+     and c.code = m.metric_code and c.share_count_power <> 0
+     and m.security_id = src.security_id and m.period_type = src.metric_period_type
+     and m.as_of = src.period_ending and m.source_code = src.source_code;
 
   create temporary table _touched on commit drop as
   with ins as (
@@ -80,6 +65,7 @@ begin
      and f.statement   = src.statement
     join market.metric m on m.code = f.metric_code
     where jsonb_typeof(src.data -> f.field) = 'number'
+      and (coalesce(m.share_count_power, 0) = 0 or src.share_factor is not null)
     order by src.security_id, f.metric_code, src.metric_period_type, src.period_ending,
              market.source_priority(src.source_code) desc, src.as_of desc, src.source_code
     on conflict (security_id, metric_code, period_type, as_of) do update
@@ -185,7 +171,6 @@ begin
      and st.period_type    = s.period_type;
 
   drop table _touched;
-  drop table _src;
   return v_written;
 end;
 $function$;
