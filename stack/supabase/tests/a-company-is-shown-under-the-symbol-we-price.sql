@@ -10,6 +10,7 @@
 \set ON_ERROR_STOP on
 
 begin;
+\i stack/supabase/tests/fixtures/listing.sql
 
 insert into market.security_type (code, name) values ('equity','Equity') on conflict do nothing;
 insert into market.identifier_kind (code, name) values ('ticker','Ticker') on conflict do nothing;
@@ -30,7 +31,7 @@ insert into market.security_provider_symbol (security_id, provider_code, symbol)
   ('00000000-0000-0000-0000-000000122514','yfinance','TWA.ZS'),
   ('00000000-0000-0000-0000-000000122515','yfinance','TWB.ZS')
 on conflict do nothing;
-insert into market.listing (security_id, exch_code, symbol, provider_symbol, is_primary, source_code) values
+insert into listing_fixture (security_id, exch_code, symbol, provider_symbol, is_primary, source_code) values
   ('00000000-0000-0000-0000-000000122511','ZS2','ZTCTZF','ZTCTZF',true,'test'),
   ('00000000-0000-0000-0000-000000122511','ZS1','ZONLYT','ZONLYT',false,'test'),
   ('00000000-0000-0000-0000-000000122512','ZS1','LST','LST.ZS',true,'test'),

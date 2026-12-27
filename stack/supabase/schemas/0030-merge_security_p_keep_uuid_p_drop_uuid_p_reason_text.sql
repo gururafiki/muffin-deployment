@@ -48,7 +48,7 @@ begin
          from unnest(v_rule.keys) key) end;
     if v_rule.treatment <> 'line' or v_same_line then
       -- One primary line per company: the survivor's own stays.
-      if v_rule.table_name in ('listing', 'security_listing') then
+      if v_rule.table_name in ('listing_legacy', 'security_listing') then
         execute format('update market.%1$I t set is_primary = false where t.security_id = $2 '
                        'and t.is_primary and exists (select 1 from market.%1$I k '
                        'where k.security_id = $1 and k.is_primary)', v_rule.table_name)

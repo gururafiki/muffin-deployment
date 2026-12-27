@@ -21,6 +21,7 @@
 \set ON_ERROR_STOP on
 
 begin;
+\i stack/supabase/tests/fixtures/listing.sql
 
 do $$
 declare n int; worst text;
@@ -58,7 +59,7 @@ on conflict (security_id) do nothing;
 insert into market.exchange (exch_code, country_iso2, suffix) values
   ('ZU1','ZU','.ZU1'), ('ZU2','ZU','.ZU2')
 on conflict (exch_code) do nothing;
-insert into market.listing (security_id, exch_code, symbol, provider_symbol, is_primary, source_code)
+insert into listing_fixture (security_id, exch_code, symbol, provider_symbol, is_primary, source_code)
 values ('00000000-0000-0000-0000-0000000f0001'::uuid,'ZU1','ZZUNIQ','ZZUNIQ',true,'test'),
        ('00000000-0000-0000-0000-0000000f0002'::uuid,'ZU2','ZZUNIQ','ZZUNIQ',true,'test')
 on conflict do nothing;

@@ -19,7 +19,7 @@ AS $function$
     ('news_security',             'union', array['url']),
     ('segment_alias',             'union', array['member_code', 'concept_code']),
     ('identifier_probe',          'union', array['scheme', 'provider']),
-    ('listing',                   'union', array['exch_code']),
+    ('listing_legacy',            'union', array['exch_code']),
     ('earnings_calendar',         'all',   array[]::text[]),
     ('instruments',               'all',   array[]::text[]),
     ('security_listing',          'all',   array[]::text[]),

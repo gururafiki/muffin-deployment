@@ -17,6 +17,7 @@
 \set ON_ERROR_STOP on
 
 begin;
+\i stack/supabase/tests/fixtures/listing.sql
 
 insert into market.security_type (code, name) values ('equity', 'Equity') on conflict do nothing;
 insert into market.data_source (code, name, priority) values ('yfinance', 'yfinance', 100)
@@ -48,7 +49,7 @@ insert into market.security_identifier (kind_code, value, security_id, source_co
   ('ticker', 'T76USOTC', '00000000-0000-0000-0000-000000007601', 'yfinance')
 on conflict (kind_code, value) do nothing;
 -- The primary listing — what `security_symbol` resolves to, and what performance is stored under.
-insert into market.listing (security_id, exch_code, symbol, provider_symbol, is_primary, source_code) values
+insert into listing_fixture (security_id, exch_code, symbol, provider_symbol, is_primary, source_code) values
   ('00000000-0000-0000-0000-000000007601', 'ZZ', 'T76LOCAL', 'T76LOCAL.ZZ', true, 'yfinance')
 on conflict do nothing;
 
@@ -109,7 +110,7 @@ end $$;
 insert into market.security (security_id, name, security_type_code, country_iso2) values
   ('00000000-0000-0000-0000-000000007602', 'T76 No Total Return', 'equity', 'ZZ')
 on conflict (security_id) do nothing;
-insert into market.listing (security_id, exch_code, symbol, provider_symbol, is_primary, source_code) values
+insert into listing_fixture (security_id, exch_code, symbol, provider_symbol, is_primary, source_code) values
   ('00000000-0000-0000-0000-000000007602', 'ZZ', 'T76NOTR', 'T76NOTR.ZZ', true, 'yfinance')
 on conflict do nothing;
 insert into market.security_taxonomy (security_id, node_id, source_code, as_of)
