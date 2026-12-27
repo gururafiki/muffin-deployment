@@ -40,5 +40,6 @@ AS $function$
     ('insider_trade',             'own',   array[]::text[]),
     ('fiscal_calendar',           'own',   array[]::text[]),
     ('fiscal_period',             'own',   array[]::text[]),
-    ('ttm_derivation',            'own',   array[]::text[])
+    ('ttm_derivation',            'own',   array[]::text[]),
+    ('security_segment_spine',    'own',   array[]::text[])
 $function$;

@@ -75,11 +75,11 @@ insert into market.security_segment
   ('00000000-0000-0000-0000-000000014301','srt:StatementGeographicalAxis','x:EuropeMember','revenue','annual',date '2025-12-31',100,'USD',1,'sec-segments')
 on conflict do nothing;
 
--- THE SPINE IS A MATERIALIZED VIEW, SO EVERY FIXTURE-BASED TEST IS A SNAPSHOT TEST. Rows inserted
+-- THE SPINE HOLDS A COPY, SO EVERY FIXTURE-BASED TEST IS A SNAPSHOT TEST. Rows inserted
 -- above are invisible to `derive_segment_classification` until it is rebuilt — the NON-concurrent
 -- form deliberately, because `refresh ... concurrently` cannot run inside a transaction block and a
 -- test that cannot roll back is not a test.
-refresh materialized view market.security_segment_spine;
+select from market.rebuild_segment_spine();
 
 do $$
 declare n integer; w numeric; wr numeric; wp numeric;
@@ -168,11 +168,11 @@ insert into market.segment_alias (member_code, concept_code, security_id) values
   ('x:RestMember','t143-retail',null)
 on conflict do nothing;
 
--- THE SPINE IS A MATERIALIZED VIEW, SO EVERY FIXTURE-BASED TEST IS A SNAPSHOT TEST. Rows inserted
+-- THE SPINE HOLDS A COPY, SO EVERY FIXTURE-BASED TEST IS A SNAPSHOT TEST. Rows inserted
 -- above are invisible to `derive_segment_classification` until it is rebuilt — the NON-concurrent
 -- form deliberately, because `refresh ... concurrently` cannot run inside a transaction block and a
 -- test that cannot roll back is not a test.
-refresh materialized view market.security_segment_spine;
+select from market.rebuild_segment_spine();
 
 do $$
 declare w numeric; tot numeric;
@@ -227,11 +227,11 @@ insert into market.segment_alias (member_code, concept_code, security_id) values
   ('x:AmericasMember','t143-euro',null)
 on conflict do nothing;
 
--- THE SPINE IS A MATERIALIZED VIEW, SO EVERY FIXTURE-BASED TEST IS A SNAPSHOT TEST. Rows inserted
+-- THE SPINE HOLDS A COPY, SO EVERY FIXTURE-BASED TEST IS A SNAPSHOT TEST. Rows inserted
 -- above are invisible to `derive_segment_classification` until it is rebuilt — the NON-concurrent
 -- form deliberately, because `refresh ... concurrently` cannot run inside a transaction block and a
 -- test that cannot roll back is not a test.
-refresh materialized view market.security_segment_spine;
+select from market.rebuild_segment_spine();
 
 do $$
 declare n integer;
@@ -246,7 +246,7 @@ begin
   raise notice '  ok  a purely geographic split classifies nothing';
 end $$;
 
--- THE SPINE IS A MATERIALIZED VIEW, SO EVERY FIXTURE-BASED TEST IS A SNAPSHOT TEST. Rows inserted
+-- THE SPINE HOLDS A COPY, SO EVERY FIXTURE-BASED TEST IS A SNAPSHOT TEST. Rows inserted
 -- above are invisible to `derive_segment_classification` until it is rebuilt — the NON-concurrent
 -- form deliberately, because `refresh ... concurrently` cannot run inside a transaction block and a
 -- test that cannot roll back is not a test.
@@ -260,7 +260,7 @@ end $$;
 -- the derivation still seeing the mapping it is being asked to forget.
 delete from market.segment_alias where member_code = 'x:AwsMember';
 delete from market.segment_alias where member_code = 'x:AdsMember';
-refresh materialized view market.security_segment_spine;
+select from market.rebuild_segment_spine();
 
 do $$
 declare n integer;

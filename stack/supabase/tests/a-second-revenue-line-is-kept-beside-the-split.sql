@@ -32,7 +32,7 @@ insert into market.security_segment
   ('00000000-0000-0000-0000-000020121301','edinet:報告セグメント','edinet:T1213消去又は全社','revenue_including_intersegment','annual',date '2026-03-31',-7,'JPY',0,'edinet','T-2026',null)
 on conflict do nothing;
 
-refresh materialized view market.security_segment_spine;
+select from market.rebuild_segment_spine();
 
 do $$
 declare

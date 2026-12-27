@@ -44,11 +44,11 @@ insert into market.security_segment
   ('00000000-0000-0000-0000-000000016001','srt:ProductOrServiceAxis','t:OtherMember','revenue','annual',date '2025-12-31',30,'USD',1,'sec-segments')
 on conflict do nothing;
 
--- `security_facets` and `security_segment_spine` are MATERIALIZED, so nothing inserted in this
+-- `security_facets` and `security_segment_spine` hold COPIES, so nothing inserted in this
 -- transaction is visible to coverage until both are rebuilt. Non-concurrently: `refresh ...
 -- concurrently` cannot run inside a transaction block, and a test that cannot roll back is not one.
 refresh materialized view market.security_facets;
-refresh materialized view market.security_segment_spine;
+select from market.rebuild_segment_spine();
 
 do $$
 declare

@@ -36,7 +36,7 @@ insert into market.security_segment
   ('00000000-0000-0000-0000-000020122301','cninfo:分业务','cninfo:B1223投资银行业务','operating_expenses','annual',date '2024-12-31',25,'CNY',0,'cninfo','B-2024',null)
 on conflict do nothing;
 
-refresh materialized view market.security_segment_spine;
+select from market.rebuild_segment_spine();
 
 do $$
 declare

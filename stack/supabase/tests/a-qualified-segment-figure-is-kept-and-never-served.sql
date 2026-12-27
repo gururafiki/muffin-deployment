@@ -86,7 +86,7 @@ insert into market.security_segment
   ('00000000-0000-0000-0000-000000020603','srt:ProductOrServiceAxis','x:OtherMember','revenue','annual',date '2024-09-28',2,'USD',0,'sec-segments','0000000206-26-000003'),
   ('00000000-0000-0000-0000-000000020603','srt:ProductOrServiceAxis','x:OtherMember','revenue','annual',date '2023-09-30',1,'USD',0,'sec-segments','0000000206-26-000003');
 
-refresh materialized view market.security_segment_spine;
+select from market.rebuild_segment_spine();
 create temp table before_latest  as select * from market.security_segment_latest  where security_id::text like '00000000-0000-0000-0000-0000000206%';
 create temp table before_current as select * from market.security_segment_current where security_id::text like '00000000-0000-0000-0000-0000000206%';
 create temp table before_detail  as select * from market.security_segment_detail  where security_id::text like '00000000-0000-0000-0000-0000000206%';
@@ -112,7 +112,7 @@ insert into market.security_segment
   -- the row's axis and the rest its qualifiers, as the reader files it.
   ('00000000-0000-0000-0000-000000020602','srt:MajorCustomersAxis','x:CustomerTwoMember','revenue','annual',date '2025-12-31',11,'USD',0,'sec-segments','0000000206-26-000003','x:EntityAxis=x:SubsidiaryMember',null,null);
 
-refresh materialized view market.security_segment_spine;
+select from market.rebuild_segment_spine();
 
 do $$
 declare

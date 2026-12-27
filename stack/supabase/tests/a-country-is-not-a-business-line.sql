@@ -59,7 +59,7 @@ on conflict do nothing;
 -- reason that had nothing to do with their subject. NON-concurrently, deliberately:
 -- `refresh ... concurrently` cannot run inside a transaction block, and a test that cannot roll
 -- back is not a test.
-refresh materialized view market.security_segment_spine;
+select from market.rebuild_segment_spine();
 
 do $$
 declare

@@ -55,7 +55,7 @@ insert into market.security_segment
   ('00000000-0000-0000-0000-000000016203','srt:ProductOrServiceAxis','zr:LegacyMember',          'revenue','annual',date '2025-12-31',30,'USD',1,'sec-segments')
 on conflict do nothing;
 
-refresh materialized view market.security_segment_spine;
+select from market.rebuild_segment_spine();
 
 do $$
 declare head text; head_catch boolean; iss int; secs int;
