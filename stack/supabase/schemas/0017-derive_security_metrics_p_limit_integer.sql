@@ -27,16 +27,7 @@ begin
          -- What the share count should come to: a count stated in thousands is a thousand times off it.
          market.stated(st.data, n.net_income) as net_income,
          coalesce(market.stated(st.data, n.eps_diluted), market.stated(st.data, n.eps_basic)) as eps,
-         -- YAHOO LEAVES THE TOTAL OUT FOR ONE COMPANY IN NINE (small Japanese and Korean ones), and states
-         -- the lines it is made of. Its own total, where it states one, always wins.
-         case when st.source_code = 'yfinance' and st.statement = 'income'
-                   and jsonb_typeof(st.data -> 'total_revenue') is distinct from 'number'
-                   and coalesce(market.stated(st.data, 'gross_profit') + market.stated(st.data, 'cost_of_revenue'),
-                                market.stated(st.data, 'operating_revenue')) is not null
-              then st.data || jsonb_build_object('total_revenue',
-                     coalesce(market.stated(st.data, 'gross_profit') + market.stated(st.data, 'cost_of_revenue'),
-                              market.stated(st.data, 'operating_revenue')))
-              else st.data end as data
+         market.lines_to_read(st.source_code, st.statement, st.data) as data
     from market.security_statement st
     left join market.share_fields() n on n.source_code = st.source_code and st.statement = 'income'
    where st.derived_at is null
