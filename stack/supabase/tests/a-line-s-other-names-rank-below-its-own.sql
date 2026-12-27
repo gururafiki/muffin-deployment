@@ -32,6 +32,7 @@ begin
     ('long_term_debt',       'us-gaap',   'LongTermNotesPayable'),
     ('cash_and_equivalents', 'us-gaap',   'Cash'),
     ('buyback',              'us-gaap',   'PaymentsForRepurchaseOfEquity'),
+    ('cost_of_revenue',      'us-gaap',   'CostOfGoodsAndServiceExcludingDepreciationDepletionAndAmortization'),
     ('revenue',              'us-gaap',   'RevenuesNetOfInterestExpense'),
     ('revenue',              'us-gaap',   'RealEstateRevenueNet'),
     ('revenue',              'us-gaap',   'RegulatedAndUnregulatedOperatingRevenue')
@@ -71,7 +72,8 @@ begin
                                              ('short_term_debt', 'us-gaap'))
            group by metric_code, taxonomy) o;
   if got is distinct from
-       'cost_of_revenue: CostOfRevenue > CostOfGoodsAndServicesSold; '
+       'cost_of_revenue: CostOfRevenue > CostOfGoodsAndServicesSold'
+       || ' > CostOfGoodsAndServiceExcludingDepreciationDepletionAndAmortization; '
        || 'depreciation: DepreciationAmortizationAndAccretionNet > DepreciationDepletionAndAmortization'
        || ' > DepreciationAndAmortization > Depreciation; '
        || 'net_income: ProfitLossAttributableToOwnersOfParent > ProfitLoss; '
