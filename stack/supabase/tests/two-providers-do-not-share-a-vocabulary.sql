@@ -17,21 +17,23 @@ begin;
 do $$
 declare n integer; r record;
 begin
-  -- 1. EVERY REPORTED METRIC IS REACHABLE FROM EVERY PROVIDER THAT WRITES STATEMENTS. A metric
-  --    with no row for `sec` is a metric that silently disappears for the better half of the data.
+  -- 1. EVERY REPORTED METRIC IS REACHABLE FROM EVERY PROVIDER THAT WRITES STATEMENTS: SEC's company
+  --    facts and Yahoo. A metric with no row for one silently disappears for that half of the data.
   for r in
     select m.code, s.code as source
       from market.metric m
-      cross join (values ('sec'), ('yfinance')) as s(code)
+      cross join (values ('sec-xbrl'), ('yfinance')) as s(code)
      where not m.is_derived
        -- A SEGMENT METRIC (`total_income`) is stated only inside a segment split, never in a statement.
        and m.category <> 'segment'
+       -- Yahoo states no such line, in any bank's income statement held (measured 2026-12-27).
+       and (m.code, s.code) <> ('noninterest_income', 'yfinance')
        and not exists (
          select 1 from market.metric_source_field f
           where f.metric_code = m.code and f.source_code = s.code)
   loop
     raise exception
-      'metric % has no field mapping for % — after migration 88 that provider writes the better half of the statements, and a missing mapping reads as an empty chart, not as an error', r.code, r.source;
+      'metric % has no field mapping for % — a missing mapping reads as an empty chart, not as an error', r.code, r.source;
   end loop;
 
   -- 2. A DERIVED METRIC IS DERIVED BECAUSE A PROVIDER LACKS IT, not because nobody wrote the row.
