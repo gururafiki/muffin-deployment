@@ -21,10 +21,7 @@ declare
   t          text;
   missing    text[] := '{}';
   blocked    text[] := '{}';
-  -- `refresh_log` is written ONLY through `begin_refresh`/`finish_refresh`, which are
-  -- `security definer`, and it deliberately carries RLS with NO policy so every non-bypassing role
-  -- is denied. It is the one table service_role is not expected to reach directly.
-  exempt     text[] := array['refresh_log'];
+  exempt     text[] := '{}';
 begin
   for t in
     -- NOT `pg_tables`, WHICH LISTS EVERY PARTITION AND WOULD CRY WOLF ON ALL OF THEM.

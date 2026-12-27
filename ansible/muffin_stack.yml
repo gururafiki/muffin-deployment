@@ -423,12 +423,6 @@
       ansible.builtin.debug:
         msg: "pruned {{ _pruned_compute_logs.stdout | length }} compute log(s) older than 30 days"
 
-    - name: Stage Supabase edge-function sources (main/ is the upstream router)
-      ansible.posix.synchronize:
-        src: "{{ muffin_template_dir }}/supabase/functions/"
-        dest: /home/ubuntu/supabase/functions/
-        delete: true
-
     # Observability config: the Prometheus scrape config, and Grafana's provisioned datasources,
     # dashboards and alert rules.
     #
@@ -482,29 +476,9 @@
       register: _cfg_obs_hash
       changed_when: false
 
-    # THE EDGE-FUNCTION ROUTER IS LOADED **ONCE**, AT SERVICE START.
-    #
-    # `market-refresh/*.ts` needs no restart: a fresh user worker is created per request and reads
-    # the bind mount each time. `main/index.ts` is different — it IS the service, so its worker
-    # limits are fixed at startup, and a bind-mounted file is not part of the service spec.
-    #
-    # Measured 2026-09-09, and it cost most of a day. `security-cn-segments` was being killed by a
-    # CPU-time limit; the fix went in, the deploy reported success, the file on disk was correct —
-    # and the task ID had not changed, so the runtime was still enforcing the old limits. The
-    # previous deploy's isolate change (256 -> 384 MB) had never taken effect either, for the same
-    # reason, and nothing anywhere reported it. One `docker service update --force` and the
-    # resource completed its first run in two days.
-    #
-    # This is the same class as the traefik and http-cache hashes below it, and it was the one
-    # service left out.
     - name: Checksum the staged Dagster config
       shell: "find /home/ubuntu/dagster -type f -exec sha1sum {} + | sort | sha1sum | cut -d' ' -f1"
       register: _cfg_dagster_hash
-      changed_when: false
-
-    - name: Checksum the staged edge functions
-      shell: "find /home/ubuntu/supabase/functions -type f -exec sha1sum {} + | sort | sha1sum | cut -d' ' -f1"
-      register: _cfg_fn_hash
       changed_when: false
 
     - name: Record the config hashes for the stack template
@@ -512,7 +486,6 @@
         cfg_hash_traefik: "{{ _cfg_stat.results[0].stat.checksum }}"
         cfg_hash_http_cache: "{{ (_cfg_stat.results[1].stat.checksum ~ _cfg_stat.results[2].stat.checksum) | hash('sha1') }}"
         cfg_hash_observability: "{{ _cfg_obs_hash.stdout | trim }}"
-        cfg_hash_functions: "{{ _cfg_fn_hash.stdout | trim }}"
         cfg_hash_dagster: "{{ _cfg_dagster_hash.stdout | trim }}"
 
     # node-exporter's textfile collector reads this. It is how anything the HOST knows but
@@ -996,66 +969,6 @@
       no_log: true
       changed_when: true
 
-    # THE SCHEDULER'S CREDENTIALS, IN VAULT. pg_cron calls the edge function over HTTP and needs
-    # the service-role key; migrations are piped into psql with NO variable substitution, so a key
-    # in a migration would be a key in git. `vault.secrets` is Supabase's documented home for this
-    # and the extension is already installed.
-    #
-    # ── TWO THINGS THE FIRST VERSION GOT WRONG, BOTH ON THE SAME DEPLOY ───────────────────────
-    #
-    # 1. `| to_json` produced JSON DOUBLE QUOTES, and SQL reads `"eyJhbG..."` as an IDENTIFIER,
-    #    not a string literal — `column "eyJhbG..." does not exist`. The value is now passed as a
-    #    psql VARIABLE and referenced as `:'key'`, which quotes it correctly whatever it contains.
-    # 2. `no_log: true` on the whole task HID THE ERROR. The deploy failed with
-    #    `{"censored": "the output has been hidden due to the fact that 'no_log: true' was
-    #    specified"}` and nothing else, and the cause had to be reproduced by hand on the node.
-    #    So the SECRET is written to a root-only file by its own no_log task, and the SQL task —
-    #    which now contains no secret at all — stays loggable and diagnosable.
-    - name: Stage the scheduler's service-role key (root-only, removed below)
-      copy:
-        content: "{{ supabase_service_role_key }}"
-        dest: /root/.muffin-vault-key
-        mode: "0600"
-      when: supabase_service_role_key | default('') | length > 0
-      no_log: true
-
-    - name: Store the scheduler's credentials in vault (pg_cron -> edge function)
-      shell: |
-        set -euo pipefail
-        KEY=$(cat /root/.muffin-vault-key)
-        docker exec -i "$(docker ps -qf name=muffin_supabase-db | head -1)" \
-          psql -U postgres -d postgres -v ON_ERROR_STOP=1 -v key="$KEY" -v base="{{ _functions_base_url }}" <<'SQL'
-        -- DELETE THEN CREATE, not an upsert in a `do` block. psql interpolates `:'key'` at the
-        -- LEXER level and does NOT substitute inside dollar-quoted strings — a `do $$ ... $$` body
-        -- containing `:'key'` fails with `syntax error at or near ":"`. Verified on the node
-        -- before shipping, which is the only reason this is not a third failed deploy.
-        --
-        -- The delete leaves a sub-second window where the secret is absent; `market.cron_post()`
-        -- handles that by returning a reason and posting nothing, which is why it was written that
-        -- way rather than assuming the secret is always present.
-        delete from vault.secrets where name in ('service_role_key', 'functions_base_url');
-        select vault.create_secret(:'key',  'service_role_key')   is not null as key_stored;
-        select vault.create_secret(:'base', 'functions_base_url') is not null as base_stored;
-        SQL
-      args:
-        # `shell:` runs under /bin/sh, which is DASH on Ubuntu, and dash has no `pipefail` —
-        # `set -euo pipefail` dies with `Illegal option -o pipefail` before a single SQL statement
-        # runs. Verifying the SQL by hand over ssh could not catch it: that lands in bash. The two
-        # other pipefail tasks in this playbook already declare bash; this one did not.
-        executable: /bin/bash
-      vars:
-        # Kong on the OVERLAY, not the public hostname: pg_cron runs inside the network, so going
-        # out to Cloudflare and back would make the scheduler depend on DNS, TLS and Access for a
-        # call that never needs to leave the node.
-        _functions_base_url: "http://supabase-kong:8000/functions/v1"
-      when: supabase_service_role_key | default('') | length > 0
-      changed_when: true
-
-    - name: Remove the staged key
-      file:
-        path: /root/.muffin-vault-key
-        state: absent
-
     # A new table is INVISIBLE over the API until PostgREST rebuilds its schema
     # cache. Every migration ends with `notify pgrst, 'reload schema'`, but that
     # proved unreliable here — 10-reference-model.sql's tables 404'd as PGRST205
@@ -1271,29 +1184,13 @@
             user: root
             job: "/usr/local/bin/muffin-db-backup.sh >> /var/log/muffin-db-backup.log 2>&1"
 
-        # STOP-GAP for a leak in the edge runtime, paired with the 1G limit in the stack template.
-        # Measured 2026-09-09: `muffin_supabase-functions` is OOM-killed every 3-5 hours (four
-        # kernel oom-kills that day) and its RSS climbs ~1 MB a minute from a fresh start whatever
-        # it is running, so a bigger ceiling only lengthens the interval. A restart at a known quiet
-        # minute is better than a kill at an arbitrary one, because a KILLED worker writes no
-        # `refresh_run` row at all -- it goes silent rather than red, which is how
-        # `security-cn-segments` died on every invocation for two days without anything noticing.
-        #
-        # 04:35 rather than on the hour: pg_cron fires the ingestion rotation every 5 minutes and
-        # the SEC/regulator jobs at :02/:04/:07/:09 past, so this lands in the widest gap. It is
-        # deliberately NOT `docker service update --force` on a schedule from CI -- the node's own
-        # cron keeps working when Actions is down, which is the same reason the scheduler moved
-        # into pg_cron.
-        #
-        # DELETE THIS with the edge runtime itself, once ingestion runs in muffin-ingest (see
-        # docs/superpowers/specs/2026-09-09-ingestion-rework-design.md in the umbrella).
-        - name: Install the nightly edge-runtime restart (04:35 UTC) -- leak stop-gap
+        # The edge runtime's nightly restart left with the runtime. `state: absent` takes the line off
+        # a node that already has it.
+        - name: Remove the edge runtime's nightly restart
           cron:
             name: muffin-functions-restart
-            minute: "35"
-            hour: "4"
             user: root
-            job: "docker service update --force --quiet muffin_supabase-functions >> /var/log/muffin-functions-restart.log 2>&1"
+            state: absent
 
         # NO BACKUP IS SEEDED AT DEPLOY TIME, and that is a decision (2026-09-26), not an omission.
         # A task here used to start one full `pg_dump | gzip -6` at the end of EVERY deploy. Measured

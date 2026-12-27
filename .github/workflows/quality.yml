@@ -225,88 +225,29 @@ jobs:
         if: always()
         run: for c in muffin-ingest dagster-daemon dagster-webserver; do echo "=== $c ==="; docker logs --tail 40 "$c" 2>&1 || true; done
 
-  # Every provider the edge functions reach must have a `location` in the cache config.
-  #
-  # WHY THIS IS A CI GATE AND NOT A COMMENT. `origins.ts` defaults to the REAL origin, so a
-  # provider with no cache location keeps working — it just silently bypasses the cache forever.
-  # Nothing in production can report that: the resource succeeds, the data is right, and the only
-  # symptom is a provider bill and a rate limit nobody connected to the omission. Same shape as
-  # logic-check's rule that a `source_code` literal must be seeded by a migration.
+  # The cache's locations against the ingestion's own list of what it asks (muffin-ingest,
+  # `settings.CACHE_LOCATIONS`): a name with no location is a 404 from our proxy that reads as the
+  # provider's. The job keeps its name because the ruleset and past PRs know it by it.
   http-cache-covers-every-provider:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Every origin has a cache location
+      - uses: actions/checkout@v7
+        with:
+          repository: gururafiki/muffin-ingest
+          path: ingest
+          sparse-checkout: libs/muffin-ingest-lib/src/muffin_ingest/settings.py
+          sparse-checkout-cone-mode: false
+      - name: Every provider has a cache location that proxies to its host
         run: |
-          python - <<'PY'
-          import re, sys, pathlib
-          conf = pathlib.Path('stack/proxy/nginx.conf').read_text()
-          origins = pathlib.Path('stack/supabase/functions/market-refresh/origins.ts').read_text()
-          # Each exported origin helper names its upstream host in the fallback.
-          hosts = re.findall(r"origin\('[A-Z_]+',\s*'https://([^/']+)'\)", origins)
-          proxied = set(re.findall(r'set \$up "([^":]+)', conf))
-          missing = [h for h in hosts if h not in proxied]
-          if missing:
-              print(f"::error::providers with no location in nginx.conf: {', '.join(missing)}")
-              sys.exit(1)
-          # And the reverse: a location for a host nothing reaches is dead config.
-          extra = [h for h in proxied if h not in hosts and h not in {'openbb-api', 'openbb-mcp'}]
-          if extra:
-              print(f"::error::nginx.conf proxies hosts no caller uses: {', '.join(extra)}")
-              sys.exit(1)
-          # THE DIRECTION THIS GUARD WAS BLIND TO, and it cost a real provider. Both checks above
-          # compare origins.ts against nginx.conf, so a provider that never entered origins.ts is
-          # in NEITHER and passes silently. `wikidata.ts` hardcoded
-          # `https://query.wikidata.org/sparql` and went straight out on every run while this job
-          # reported success. Same shape as `exchange-listings` being deployed, reachable and
-          # absent from the cron: the guard asked "is everything declared wired up?", which cannot
-          # see something that was never declared.
-          #
-          # So: no module under market-refresh may name an external host directly. `esm.sh` is
-          # exempt because that is a MODULE IMPORT resolved by Deno at load time, not a provider
-          # call — it never goes through the data path and cannot be proxied by nginx.
-          fns = pathlib.Path('stack/supabase/functions/market-refresh')
-          EXEMPT = {'esm.sh'}
-          offenders = []
-          for f in sorted(fns.glob('*.ts')):
-              if f.name == 'origins.ts':
-                  continue
-              for n, line in enumerate(f.read_text().splitlines(), 1):
-                  st = line.lstrip()
-                  if st.startswith(('*', '/*', '//')):
-                      continue
-                  # STRIP A TRAILING COMMENT WITHOUT EATING THE SCHEME. `line.split('//')[0]`
-                  # truncates `https://host` at `https:` — so the first version of this check
-                  # reported a deliberately reintroduced defect as CLEAN. The lookbehind is what
-                  # makes the guard able to fail at all.
-                  code = re.sub(r'(?<!:)//.*$', '', line)
-                  for host in re.findall(r"https://([A-Za-z0-9.-]+)", code):
-                      if host not in EXEMPT:
-                          offenders.append(f"{f.name}:{n} {host}")
-          if offenders:
-              print("::error::provider URLs hardcoded outside origins.ts — these bypass http-cache "
-                    "silently and no other check can see them: " + '; '.join(offenders))
-              sys.exit(1)
-
-          # A location nothing ROUTES to cannot fail and cannot be wrong — the same blind spot that
-          # left `exchange-listings` absent from the cron for weeks. Assert the wiring, not just
-          # the config: if nginx.conf caches /mcp/, the agent must be pointed at it, and openbb-mcp
-          # must be in JSON mode or streamable HTTP answers SSE and the location is unreachable.
-          compose = pathlib.Path('stack/docker-compose.yaml').read_text()
-          if 'location /mcp/' in conf:
-              if 'http-cache:8080/mcp' not in compose:
-                  print("::error::nginx.conf caches /mcp/ but OPENBB_MCP_URL does not point at http-cache")
-                  sys.exit(1)
-              if 'FASTMCP_JSON_RESPONSE: "true"' not in compose:
-                  print("::error::/mcp/ is cached but openbb-mcp lacks FASTMCP_JSON_RESPONSE=true — "
-                        "streamable HTTP answers SSE and the location is unreachable")
-                  sys.exit(1)
-          # Same for the REST hop and each provider base URL.
-          if 'http-cache:8080/openbb' not in compose:
-              print("::error::OPENBB_API_URL does not point at http-cache")
-              sys.exit(1)
-          print(f"ok  {len(hosts)} providers cached, MCP + REST hops wired")
-          PY
+          python3 .github/scripts/check_cache_locations.py --self-test
+          python3 .github/scripts/check_cache_locations.py ingest
+      - name: The agent's OpenBB calls go through the cache
+        # If nginx.conf caches /mcp/, the agent must be pointed at it, and openbb-mcp must be in JSON
+        # mode or streamable HTTP answers SSE and the location is unreachable.
+        run: |
+          grep -q 'http-cache:8080/mcp' stack/docker-compose.yaml || { echo "::error::OPENBB_MCP_URL does not point at http-cache"; exit 1; }
+          grep -q 'FASTMCP_JSON_RESPONSE: "true"' stack/docker-compose.yaml || { echo "::error::openbb-mcp lacks FASTMCP_JSON_RESPONSE=true"; exit 1; }
 
   # Apply every migration against a throwaway Postgres, TWICE.
   #
@@ -818,49 +759,12 @@ jobs:
           psql -h localhost -U postgres -qc "grant select on market.coverage_sample to metrics_ro"
           echo "  ok  the guard fails when a grant it depends on is revoked"
 
-  # The edge functions were NEVER typechecked or tested by CI — they are Deno, and every job here
-  # was Postgres, Terraform or Ansible. That is how a batched URL built by string interpolation, a
-  # zero close accepted as a price and a series broken by a unit change all reached production and
-  # returned 200 while doing so.
-  functions:
+  # Everything that needs no database: the guards over the workflows, the playbook, the collectors and
+  # the dashboards.
+  offline-checks:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: denoland/setup-deno@v2
-        with:
-          deno-version: v2.x
-      - name: Typecheck
-        # logic-check.ts is typechecked TOO, and that is not a tidiness point. It is only ever
-        # `deno run`, which STRIPS types rather than checking them — so the one file that holds
-        # every guard in this pipeline was the one file nothing typechecked. Three errors were
-        # sitting on `main` when this was added (a missing `YahooHit` import, an optional chain
-        # returning `boolean | undefined`), and the suite passed anyway. A guard file that does not
-        # compile is a guard nobody can trust.
-        run: |
-          deno check stack/supabase/functions/market-refresh/index.ts \
-                     stack/supabase/functions/market-refresh/logic-check.ts \
-                     stack/supabase/functions/market-refresh/wikidata-check.ts
-      # Pure logic only — no network, no database, so it runs on every PR. A check that needs a
-      # live provider only runs when someone remembers; that is the difference between a rule that
-      # holds and a rule that held once.
-      - name: Logic checks
-        # --allow-read: the registry check reads the workflow and the handler as TEXT, because the
-        # resource names live in files that cannot import each other.
-        # A BLOCK SCALAR, not two lines appended to a plain one. Appending to `run: <cmd>` folds
-        # the following lines INTO THE STRING — comments included — and the job fails to parse
-        # with "This run likely failed because of a workflow file issue", which names no file and
-        # no line.
-        run: |
-          deno run --allow-read stack/supabase/functions/market-refresh/logic-check.ts
-          # The segment parsers and their checks (xbrl, segments, dart, in, cn, cn-pdf) left with
-          # Phase 6 step 8 (2026-11-20); their rules are pytest in muffin-ingest now.
-          # `isolation-check.ts` left with `fetchWithIsolation` (Phase 6b step 7, 2026-11-25): the
-          # last batched handler that used it was earnings, and the lanes left are Dagster's.
-          # Wikidata is the loosest-shaped source here — crowd-sourced, open-vocabulary, and the
-          # only multi-valued one. The failures it guards against are shapes: an empty industry
-          # list read as one blank entry, a duplicate label hitting SQLSTATE 21000 on the node
-          # upsert, and an unsanitised ISIN escaping a SPARQL string literal.
-          deno run --allow-read stack/supabase/functions/market-refresh/wikidata-check.ts
 
       # The quarter-shape check in market-verify rests on one number: that year-to-date stacking
       # gives a last/first quarter ratio near 3 while discrete quarters give near 1. That claim was

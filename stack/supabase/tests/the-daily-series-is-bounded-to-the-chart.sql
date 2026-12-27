@@ -1,7 +1,6 @@
--- TWO RULES THE D2 CUTOVER NEEDED AND DID NOT HAVE, both found by verifying the cutover.
+-- A chart's daily series is bounded to the year it draws, and its weekly one is whole.
 --
--- Neither failure is visible as an error. The first is a chart that takes twelve round trips
--- instead of one; the second is ten false alarms on the morning after a deliberate retirement.
+-- Unbounded, a chart took twelve round trips instead of one, and nothing reported it.
 
 \set ON_ERROR_STOP on
 
@@ -59,42 +58,6 @@ begin
   --    plausible over-correction, and without this assertion it passes clean.
   if n_weekly <> 3 then
     raise exception 'the weekly series lost history — expected 3 distinct weeks, got %', n_weekly;
-  end if;
-end $$;
-
--- ── `scheduled` MUST MEAN ENABLED, NOT MERELY PRESENT ────────────────────────────────────────
---
--- The fixture needs BOTH rows. With only the disabled one, "exists" and "exists and enabled"
--- both yield an empty `scheduled` set for it and the mutation passes clean; the enabled row is
--- what makes the two rules disagree.
--- `position` is NOT NULL with no default: it is the rotation slot, and a control table that
--- orders its own work cannot have an unordered row.
-insert into market.cron_resource (resource, enabled, position) values
-  ('t96-retired', false, 9601), ('t96-live', true, 9602)
-on conflict (resource) do update set enabled = excluded.enabled;
-
-insert into market.refresh_run (resource, started_at, finished_at, ok, skipped) values
-  ('t96-retired', now() - interval '40 days', now() - interval '40 days', true, false),
-  ('t96-retired', now() - interval '20 days', now() - interval '20 days', true, false),
-  ('t96-live',    now() - interval '20 days', now() - interval '20 days', true, false);
-
-do $$
-declare retired_scheduled boolean; live_scheduled boolean;
-begin
-  select scheduled into retired_scheduled from market.resource_health where resource = 't96-retired';
-  select scheduled into live_scheduled    from market.resource_health where resource = 't96-live';
-
-  -- A RETIRED RESOURCE IS NOT LATE. The D2 cutover disables its ten rows rather than deleting
-  -- them, so `exists` stays true and the stalled alert would have named all ten within twelve
-  -- hours of a retirement that was deliberate.
-  if retired_scheduled is not false then
-    raise exception 'a disabled resource still reads as scheduled — the stalled-resource alert will fire on every retirement';
-  end if;
-
-  -- AND A LIVE ONE STILL IS, or the fix silences the alert entirely, which is worse than the
-  -- false positives it was written to stop.
-  if live_scheduled is not true then
-    raise exception 'an enabled resource reads as unscheduled — the alert can no longer fire at all';
   end if;
 end $$;
 
