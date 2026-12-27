@@ -22,6 +22,10 @@ begin
          st.fiscal_year,
          st.fiscal_period,
          st.as_of,
+         -- WHAT ONE SHARE OF THIS STATEMENT IS TODAY: the splits since the day its figures were stated.
+         case when st.statement = 'income'
+              then market.share_split_factor(st.security_id, coalesce(st.share_basis, st.as_of::date))
+              else 1 end as share_factor,
          st.data
     from market.security_statement st
    where st.derived_at is null
@@ -41,7 +45,12 @@ begin
       src.period_ending,
       -- IN THE METRIC'S OWN SIGN: an outflow is negative (migration 20261108235000), and a
       -- provider that states it as a positive payment carries `sign = -1`.
-      f.sign * (src.data ->> f.field)::numeric,
+      -- ON TODAY'S SHARES: a price is, so a figure per share stated before a split is not comparable
+      -- with one until it is restated (migration 20261227200000).
+      case m.share_count_power
+        when -1 then round(f.sign * (src.data ->> f.field)::numeric / src.share_factor, 6)
+        when  1 then round(f.sign * (src.data ->> f.field)::numeric * src.share_factor)
+        else f.sign * (src.data ->> f.field)::numeric end,
       src.currency,
       src.source_code,
       now(),
@@ -51,6 +60,7 @@ begin
     join market.metric_source_field f
       on f.source_code = src.source_code
      and f.statement   = src.statement
+    join market.metric m on m.code = f.metric_code
     where jsonb_typeof(src.data -> f.field) = 'number'
     order by src.security_id, f.metric_code, src.metric_period_type, src.period_ending,
              market.source_priority(src.source_code) desc, src.as_of desc, src.source_code

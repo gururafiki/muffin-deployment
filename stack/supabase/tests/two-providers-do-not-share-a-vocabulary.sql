@@ -27,7 +27,8 @@ begin
        -- A SEGMENT METRIC (`total_income`) is stated only inside a segment split, never in a statement.
        and m.category <> 'segment'
        -- Yahoo states no such line, in any bank's income statement held (measured 2026-12-27).
-       and (m.code, s.code) <> ('noninterest_income', 'yfinance')
+       -- Nor long-lived assets, which it was read as until 2026-12-27: it states all non-current ones.
+       and (m.code, s.code) not in (('noninterest_income', 'yfinance'), ('long_lived_assets', 'yfinance'))
        and not exists (
          select 1 from market.metric_source_field f
           where f.metric_code = m.code and f.source_code = s.code)

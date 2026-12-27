@@ -38,7 +38,10 @@ on conflict (kind_code, value) do nothing;
 insert into market.security_metric
   (security_id, metric_code, period_type, as_of, value, currency_code, source_code) values
   ('00000000-0000-0000-0000-000000043001','eps_diluted','ttm',date '2025-01-01', 0.5,'GBP','sec-xbrl'),
-  ('00000000-0000-0000-0000-000000043002','eps_diluted','ttm',date '2025-01-01', 4,  'USD','sec-xbrl')
+  ('00000000-0000-0000-0000-000000043002','eps_diluted','ttm',date '2025-01-01', 4,  'USD','sec-xbrl'),
+  -- Stated again since: a ratio stops using a figure 18 months after its period (20261227200000).
+  ('00000000-0000-0000-0000-000000043001','eps_diluted','ttm',current_date - 100, 0.5,'GBP','sec-xbrl'),
+  ('00000000-0000-0000-0000-000000043002','eps_diluted','ttm',current_date - 100, 4,  'USD','sec-xbrl')
 on conflict do nothing;
 
 -- A pound is 100 pence, so the pence rate is a hundredth of the pound's, as the FX lane derives it.
