@@ -16,7 +16,7 @@ WITH spans AS (
             m.currency_code,
             m.as_of,
             m.period_type,
-            lead(m.as_of) OVER (PARTITION BY ss.symbol, m.security_id, m.metric_code ORDER BY m.as_of) AS next_as_of
+            LEAST(lead(m.as_of) OVER (PARTITION BY ss.symbol, m.security_id, m.metric_code ORDER BY m.as_of), m.as_of + 550) AS next_as_of
            FROM market.symbol_security ss
              JOIN market.security_metric m ON m.security_id = ss.security_id
              JOIN market.metric mt ON mt.code = m.metric_code
@@ -118,7 +118,7 @@ WITH spans AS (
                     ELSE NULL::text
                 END) AS ni_basis
            FROM bars b
-             JOIN spans sp ON sp.symbol = b.symbol AND sp.security_id = b.security_id AND b.date >= sp.as_of AND (sp.next_as_of IS NULL OR b.date < sp.next_as_of)
+             JOIN spans sp ON sp.symbol = b.symbol AND sp.security_id = b.security_id AND b.date >= sp.as_of AND b.date < sp.next_as_of
           GROUP BY b.symbol, b.security_id, b.date, b.close, b.grain, b.quote_currency, b.reporting_currency
         ), resolved AS (
          SELECT j.symbol,
@@ -177,6 +177,9 @@ WITH spans AS (
             p.security_id,
             p.date,
             p.close,
+            p.close * COALESCE(( SELECT round(exp(sum(ln(a.value))), 8) AS round
+                   FROM market.security_corporate_action a
+                  WHERE a.security_id = p.security_id AND a.kind = 'split'::text AND a.ex_date > p.date AND a.ex_date <= CURRENT_DATE AND a.value > 0::numeric AND NOT market.is_share_split(a.value)), 1::numeric) AS close_then,
             p.grain,
             p.quote_currency,
             p.reporting_currency,
@@ -213,27 +216,27 @@ WITH spans AS (
     same_currency OR convertible AS currency_comparable,
     convertible AS fx_converted,
         CASE
-            WHEN fx IS NOT NULL AND (eps * fx) > 0::numeric THEN round(close / (eps * fx), 4)
+            WHEN fx IS NOT NULL AND (eps * fx) > 0::numeric THEN round(close_then / (eps * fx), 4)
             ELSE NULL::numeric
         END AS pe_ratio,
         CASE
-            WHEN fx IS NOT NULL AND revenue > 0::numeric AND shares > 0::numeric THEN round(close / (revenue * fx / shares), 4)
+            WHEN fx IS NOT NULL AND revenue > 0::numeric AND shares > 0::numeric THEN round(close_then / (revenue * fx / shares), 4)
             ELSE NULL::numeric
         END AS ps_ratio,
         CASE
-            WHEN fx IS NOT NULL AND equity > 0::numeric AND shares > 0::numeric THEN round(close / (equity * fx / shares), 4)
+            WHEN fx IS NOT NULL AND equity > 0::numeric AND shares > 0::numeric THEN round(close_then / (equity * fx / shares), 4)
             ELSE NULL::numeric
         END AS pb_ratio,
         CASE
-            WHEN fx IS NOT NULL AND fcf > 0::numeric AND shares > 0::numeric THEN round(close / (fcf * fx / shares), 4)
+            WHEN fx IS NOT NULL AND fcf > 0::numeric AND shares > 0::numeric THEN round(close_then / (fcf * fx / shares), 4)
             ELSE NULL::numeric
         END AS price_to_fcf,
         CASE
-            WHEN fx IS NOT NULL AND (eps * fx) > 0::numeric THEN round(eps * fx / close * 100::numeric, 4)
+            WHEN fx IS NOT NULL AND (eps * fx) > 0::numeric THEN round(eps * fx / close_then * 100::numeric, 4)
             ELSE NULL::numeric
         END AS earnings_yield_pct,
         CASE
-            WHEN fx IS NOT NULL AND fcf > 0::numeric AND shares > 0::numeric THEN round(fcf * fx / shares / close * 100::numeric, 4)
+            WHEN fx IS NOT NULL AND fcf > 0::numeric AND shares > 0::numeric THEN round(fcf * fx / shares / close_then * 100::numeric, 4)
             ELSE NULL::numeric
         END AS fcf_yield_pct,
         CASE

@@ -60,6 +60,26 @@ begin
                           || ' > LongTermNotesPayable > LongTermDebt' then
     raise exception 'long-term debt is read in this order: %', got;
   end if;
+  -- THE ORDER THE COMPANY-FACTS READER USES (20261227210000): its own rank where it has one. The whole
+  -- of a line goes before a part of it, and the owners' share before one that counts minority owners.
+  select string_agg(line, '; ' order by line) into got
+    from (select metric_code || ': ' || string_agg(concept, ' > ' order by rank desc, concept) as line
+            from (select metric_code, taxonomy, concept, coalesce(fact_priority, priority) as rank from market.xbrl_concept
+                  union all select metric_code, taxonomy, concept, priority from market.xbrl_fact_concept) v
+           where (metric_code, taxonomy) in (('depreciation', 'us-gaap'), ('net_income', 'ifrs-full'),
+                                             ('total_equity', 'ifrs-full'), ('cost_of_revenue', 'us-gaap'),
+                                             ('short_term_debt', 'us-gaap'))
+           group by metric_code, taxonomy) o;
+  if got is distinct from
+       'cost_of_revenue: CostOfRevenue > CostOfGoodsAndServicesSold; '
+       || 'depreciation: DepreciationAmortizationAndAccretionNet > DepreciationDepletionAndAmortization'
+       || ' > DepreciationAndAmortization > Depreciation; '
+       || 'net_income: ProfitLossAttributableToOwnersOfParent > ProfitLoss; '
+       || 'short_term_debt: DebtCurrent > LongTermDebtCurrent > LongTermDebtAndCapitalLeaseObligationsCurrent'
+       || ' > ShortTermBorrowings > CommercialPaper > OtherShortTermBorrowings > NotesPayableCurrent > LinesOfCreditCurrent; '
+       || 'total_equity: EquityAttributableToOwnersOfParent > Equity' then
+    raise exception 'the lines are read in this order: %', got;
+  end if;
   raise notice 'ok  a line''s other names rank below its own';
 end $$;
 
