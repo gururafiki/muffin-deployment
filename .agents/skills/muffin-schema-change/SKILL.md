@@ -72,7 +72,11 @@ timeout 60 rsync -a <dir of mutated copies of the migration>/ muffin:$D/mut/
   | grep -E '^ok|^tests|CAUGHT|MISSED|FAIL|DIFFERS|CHANGED'
 ```
 
-The replay takes 10-20 minutes with mutations, so run it in the background. **The `timeout` and
+**Both passes in one command:** `scripts/replay_two_pass.sh <test> <migration file> <fingerprint sql> <mutants dir>`
+(2026-12-27, three migrations in an hour). It does the block above, copies the regenerated bundle between
+the passes, and prints both results; about three minutes with seven mutations.
+
+Run it in the background. **The `timeout` and
 the keepalive are what make it fail rather than hang** if this machine sleeps: without them, a
 replay and a rolled-back production check sat for five hours on 2026-10-18 with nothing running on
 the node.

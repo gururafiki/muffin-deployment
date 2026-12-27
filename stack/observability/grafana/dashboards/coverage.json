@@ -1657,6 +1657,153 @@
      "rawSql": "select\n  bucket as sector,\n  securities,\n  with_segments as with_business_lines,\n  round(100.0*with_segments/nullif(securities,0),1) as segments_pct,\n  with_weighted_industry as reclassified,\n  round(100.0*with_weighted_industry/nullif(securities,0),1) as weighted_industry_pct\nfrom market.coverage_sample\nwhere dimension = 'sector'\n  and security_type_code = 'equity'\n  and sampled_at = (select max(sampled_at) from market.coverage_sample)\n  and securities >= $minsize\norder by round(100.0*with_segments/nullif(securities,0),1) desc nulls last, securities desc"
     }
    ]
+  },
+  {
+   "type": "row",
+   "title": "Figures \u2014 which yearly lines companies hold",
+   "collapsed": false,
+   "gridPos": {
+    "h": 1,
+    "w": 24,
+    "x": 0,
+    "y": 122
+   }
+  },
+  {
+   "type": "table",
+   "title": "Which yearly figures companies hold",
+   "description": "Of the companies with a yearly balance sheet of the last two years, the share holding each line for one of those years. Sampled once a day at 06:41 UTC by `market.sample_line_shares()`.\n\nRead it for a line far below its neighbours. On 2026-12-27, 93% of the companies outside the SEC held a gross profit and 88% a revenue, which is how 1,478 companies without one were found.\n\nMany lines are low for good reason: most companies have no goodwill, no buyback and no dividend, and only banks have net interest income.",
+   "gridPos": {
+    "h": 16,
+    "w": 24,
+    "x": 0,
+    "y": 123
+   },
+   "datasource": {
+    "type": "postgres",
+    "uid": "muffin-postgres"
+   },
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "SEC filers"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "percent"
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "gauge",
+         "mode": "gradient"
+        }
+       },
+       {
+        "id": "max",
+        "value": 100
+       },
+       {
+        "id": "min",
+        "value": 0
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "red",
+           "value": null
+          },
+          {
+           "color": "orange",
+           "value": 50
+          },
+          {
+           "color": "yellow",
+           "value": 75
+          },
+          {
+           "color": "green",
+           "value": 90
+          }
+         ]
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "other companies"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "percent"
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "gauge",
+         "mode": "gradient"
+        }
+       },
+       {
+        "id": "max",
+        "value": 100
+       },
+       {
+        "id": "min",
+        "value": 0
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "red",
+           "value": null
+          },
+          {
+           "color": "orange",
+           "value": 50
+          },
+          {
+           "color": "yellow",
+           "value": 75
+          },
+          {
+           "color": "green",
+           "value": 90
+          }
+         ]
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "sortBy": []
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "format": "table",
+     "datasource": {
+      "type": "postgres",
+      "uid": "muffin-postgres"
+     },
+     "rawSql": "with s as (\n  select metric, value, sampled_at from market.universe_sample\n   where metric like 'lines.%' and sampled_at > now() - interval '40 days'\n), newest as (\n  select distinct on (metric) metric, value from s order by metric, sampled_at desc\n), before as (\n  select distinct on (metric) metric, value from s where sampled_at < now() - interval '6 days' order by metric, sampled_at desc\n)\nselect m.name as \"figure\",\n       replace(m.category, '_', ' ') as \"statement\",\n       max(n.value) filter (where n.metric like 'lines.sec.%') as \"SEC filers\",\n       max(n.value - b.value) filter (where n.metric like 'lines.sec.%') as \"SEC filers, change in a week\",\n       max(n.value) filter (where n.metric like 'lines.other.%') as \"other companies\",\n       max(n.value - b.value) filter (where n.metric like 'lines.other.%') as \"other companies, change in a week\"\n  from newest n\n  join market.metric m on m.code = split_part(n.metric, '.', 3)\n  left join before b using (metric)\n group by m.name, m.category\n order by \"other companies\" desc nulls last"
+    }
+   ]
   }
  ],
  "templating": {

@@ -317,6 +317,51 @@ groups:
       description: 'THE UNIT-FLIP TRIPWIRE. The fraction/percent confusion has hit this schema three separate times: OpenBB returning performance as a fraction (-0.0366 meaning -3.66%), the shared pct()
         that rendered NVIDIA at a 46% dividend yield — wrong by two orders of magnitude and entirely plausible-looking — and surprise_percent. Every one was invisible per row and obvious in the aggregate,
         which is why this watches the MEDIAN rather than any value. Compare `dist.<code>.p50` across the last two samples.'
+  - uid: muffin-line-share-fell
+    title: A yearly figure is held by fewer companies than last week
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: muffin-postgres
+      model:
+        refId: A
+        format: table
+        rawQuery: true
+        rawSql: "with s as (\n  select metric, value, sampled_at from market.universe_sample\n   where metric like 'lines.%' and sampled_at > now() - interval '12 days'\n), newest as (\n  select distinct on (metric) metric, value from s order by metric, sampled_at desc\n), before as (\n  select distinct on (metric) metric, value from s where sampled_at < now() - interval '6 days' order by metric, sampled_at desc\n)\nselect count(*)::float8 as value from newest n join before b using (metric) where b.value - n.value > 3"
+    - refId: B
+      datasourceUid: __expr__
+      model:
+        refId: B
+        type: reduce
+        reducer: last
+        expression: A
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        refId: C
+        type: threshold
+        expression: B
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 0
+    noDataState: Alerting
+    execErrState: Alerting
+    for: 1h
+    labels:
+      muffin: data-quality
+    annotations:
+      summary: '{{ $values.B }} yearly figure(s) are held by at least 3 points fewer companies than a week ago'
+      description: 'Once a day `market.sample_line_shares()` counts what share of companies holds each yearly line, SEC filers and the others apart. A line that falls has lost a source: a provider renamed or dropped a field,
+        a reader stopped reading one, or a mapping row went. Nothing else sees it, since every other check compares the figures that are there.
+
+
+        RUNBOOK: open "Which yearly figures companies hold" on the coverage dashboard and sort by the change. Then take one company that lost the line and compare the stored statement''s keys
+        (`security_statement.data`) with `market.metric_source_field`.'
   - uid: muffin-verify-silent
     title: market-verify has not run
     condition: C
@@ -378,7 +423,7 @@ groups:
         refId: A
         format: table
         rawQuery: true
-        rawSql: "select (\n  (select case when max(sampled_at) is null or max(sampled_at) < now() - interval '26 hours' then 1 else 0 end\n     from market.coverage_sample)\n + (select case when max(sampled_at) is null or max(sampled_at) < now() - interval '3 hours' then 1 else 0 end\n     from market.universe_sample where metric like 'defect.%')\n + (select case when max(sampled_at) is null or max(sampled_at) < now() - interval '3 hours' then 1 else 0 end\n     from market.universe_sample where metric = 'equities')\n)::float8 as value"
+        rawSql: "select (\n  (select case when max(sampled_at) is null or max(sampled_at) < now() - interval '26 hours' then 1 else 0 end\n     from market.coverage_sample)\n + (select case when max(sampled_at) is null or max(sampled_at) < now() - interval '3 hours' then 1 else 0 end\n     from market.universe_sample where metric like 'defect.%')\n + (select case when max(sampled_at) is null or max(sampled_at) < now() - interval '3 hours' then 1 else 0 end\n     from market.universe_sample where metric = 'equities')\n + (select case when max(sampled_at) < now() - interval '50 hours' then 1 else 0 end\n     from market.universe_sample where metric like 'lines.%')\n)::float8 as value"
     - refId: B
       datasourceUid: __expr__
       model:
@@ -403,17 +448,17 @@ groups:
     labels:
       muffin: pipeline
     annotations:
-      summary: The coverage, data-quality or universe sample has stopped arriving
-      description: 'The three samples that watch the data are taken by the database itself (pg_cron, as `postgres`), on purpose: a monitor should not depend on what it monitors. `muffin-universe` at :05
-        and `muffin-quality` at :06 every hour, `muffin-coverage` at 05:23 and 17:23 UTC. A sample that stops looks exactly like a healthy one on every panel that reads it. Worse for quality: "A
+      summary: The coverage, data-quality, universe or line-share sample has stopped arriving
+      description: 'The four samples that watch the data are taken by the database itself (pg_cron, as `postgres`), on purpose: a monitor should not depend on what it monitors. `muffin-universe` at :05
+        and `muffin-quality` at :06 every hour, `muffin-coverage` at 05:23 and 17:23 UTC, `muffin-line-shares` at 06:41. A sample that stops looks exactly like a healthy one on every panel that reads it. Worse for quality: "A
         data-correctness invariant is broken" reads the NEWEST `defect.*` group, so a stopped sample silently freezes that alert on whatever it last saw.
 
 
-        This fires when the newest coverage sample is more than 26 hours old (two missed runs), or the newest quality or universe sample more than 3 hours.
+        This fires when the newest coverage sample is more than 26 hours old (two missed runs), the newest quality or universe sample more than 3 hours, or the newest line shares more than 50.
 
 
         RUNBOOK: `select j.jobname, d.status, d.start_time, d.return_message from cron.job_run_details d join cron.job j using (jobid) where j.jobname in (''muffin-coverage'', ''muffin-quality'',
-        ''muffin-universe'') order by d.start_time desc limit 10;`. A timeout names the statement; run the function by hand as `postgres` to measure it.'
+        ''muffin-universe'', ''muffin-line-shares'') order by d.start_time desc limit 10;`. A timeout names the statement; run the function by hand as `postgres` to measure it.'
   - uid: muffin-cron-headroom
     title: A pg_cron job is nearing its time bound
     condition: C
