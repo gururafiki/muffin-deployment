@@ -65,15 +65,14 @@ The seed migration uses `on conflict do nothing`, so a Studio edit survives ever
 
 ## Step 3 — let Dagster ingest it
 
-There is nothing to call. The edge `fund-holdings` resource retired on 2026-09-26 and answers 410.
+There is nothing to call.
 Dagster's `new_nport_filings` sensor finds the fund's newest filing (EDGAR full-text search by
 series; a new fund's CIK and series come from SEC's daily directory) and adds a partition.
 `raw_nport_filing` fetches it at once, and `discovered_security` and `fund_holding` follow in the
 same run. The symbology ladder then resolves the ISINs it introduced.
 
 Dagster's `security_classification` then turns the new holdings into sector and country
-membership as soon as `fund_holding` lands, and again daily at 05:44 UTC. The edge
-`derive-classifications` retired on 2026-10-03 and answers 410. To force a run (skill
+membership as soon as `fund_holding` lands, and again daily at 05:44 UTC. To force a run (skill
 `muffin-dagster-operations`):
 
 ```bash
@@ -83,8 +82,8 @@ ssh muffin "$G materialize --assets security_classification --reason add-fund-<s
 
 Step 4 uses `BASE=https://supabase.rafiki.guru` and `SRV=<SUPABASE_SERVICE_ROLE_KEY>`.
 
-Then let the backlogs do the rest: sectors, industries and fundamentals pick the new securities up
-on their own. Use `market-refresh-routine` if you want that sooner than the cron.
+Then let the lanes do the rest: the company lane visits every new company within a week, and the
+price lane fetches its history. `market-refresh-security` has one sooner.
 
 ## Step 4 — confirm it actually landed
 
@@ -107,4 +106,4 @@ else held.
 - **N-PORT lags ~60 days**, so holdings can be up to ~4 months old. Always show `as_of`; never imply
   the weights are live.
 - **A bond fund adds bonds.** AGG brought 13,266 securities and made the table majority non-equity.
-  That is correct and handled — every serving view and backlog filters `security_type_code = 'equity'`.
+  That is correct and handled — every serving view filters `security_type_code = 'equity'`.
