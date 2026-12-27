@@ -22,7 +22,9 @@ WITH spans AS (
              JOIN market.metric mt ON mt.code = m.metric_code
           WHERE (mt.is_flow AND (m.period_type = 'ttm'::text OR m.period_type = 'annual'::text AND NOT (EXISTS ( SELECT 1
                    FROM market.security_metric t
-                  WHERE t.security_id = m.security_id AND t.metric_code = m.metric_code AND t.period_type = 'ttm'::text))) OR NOT mt.is_flow AND (m.period_type = ANY (ARRAY['quarter'::text, 'half'::text]))) AND (m.metric_code = ANY (ARRAY['eps_diluted'::text, 'revenue'::text, 'total_equity'::text, 'free_cash_flow'::text, 'net_income'::text, 'shares_diluted'::text, 'total_assets'::text]))
+                  WHERE t.security_id = m.security_id AND t.metric_code = m.metric_code AND t.period_type = 'ttm'::text AND t.as_of <= (m.as_of + 10)))) OR NOT mt.is_flow AND ((m.period_type = ANY (ARRAY['quarter'::text, 'half'::text])) OR m.period_type = 'annual'::text AND NOT (EXISTS ( SELECT 1
+                   FROM market.security_metric t
+                  WHERE t.security_id = m.security_id AND t.metric_code = m.metric_code AND (t.period_type = ANY (ARRAY['quarter'::text, 'half'::text])) AND t.as_of >= (m.as_of - 10) AND t.as_of <= (m.as_of + 10))))) AND (m.metric_code = ANY (ARRAY['eps_diluted'::text, 'revenue'::text, 'total_equity'::text, 'free_cash_flow'::text, 'net_income'::text, 'shares_diluted'::text, 'total_assets'::text]))
         ), fx AS (
          SELECT r.currency_code,
             r.usd_per_unit,
