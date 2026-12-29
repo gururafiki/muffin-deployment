@@ -92,6 +92,50 @@ groups:
         stopped storing (a full or unwritable cache directory, a lost `proxy_cache`, a key that no longer repeats). Replaces the hit-ratio rule, which measured how much repeat traffic there was and
         fired on quiet days with the cache working (umbrella docs/deferred/2026-10-31-the-cache-hit-ratio-alert-measures-the-traffic-mix.md). Read `docker service logs muffin_http-cache` for the
         two `/canary` lines, and `/var/lib/node-exporter/muffin_cache_canary.prom` on the node for what the last run saw.'
+  - uid: muffin-source-not-answering
+    title: A source has stopped answering us
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: muffin-prometheus
+      model:
+        refId: A
+        # The share of a source's requests that got no answer, for sources with at least three of them.
+        expr: (sum by (provider) (increase(muffin_ingest_provider_requests_total{outcome=~"refused|throttled|transport"}[36h])) >= 2.5) / sum by (provider) (increase(muffin_ingest_provider_requests_total[36h]))
+        instant: true
+    - refId: B
+      datasourceUid: __expr__
+      model:
+        refId: B
+        type: reduce
+        reducer: last
+        expression: A
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        refId: C
+        type: threshold
+        expression: B
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 0.5
+    # No source with three unanswered requests is the ordinary state, and an empty answer.
+    noDataState: OK
+    execErrState: Alerting
+    for: 1h
+    labels:
+      muffin: pipeline
+    annotations:
+      summary: '{{ $labels.provider }} left more than half of our requests unanswered over 36 hours'
+      description: 'A lane that is refused ends its run as SUCCESS, claiming nothing, so no failed run says that a source has gone. Nasdaq refused every request from 2026-12-18, and filings.xbrl.org answered 11
+        of 117 on 2026-12-28 and 12-29; both were found by hand. Replayed over the 30 days before it was written, this rule fires for those two and for nothing else (the next highest is the SEC''s
+        full-text search at 43% for a few hours). Read the counts by outcome on the Providers dashboard, then `docker service logs muffin_http-cache` for that location: a 502 or 504 is our own cache not
+        reaching the site, a 403 or 429 is the site refusing us.'
   - uid: muffin-disk-filling
     title: A filesystem is over 80% full
     condition: C
