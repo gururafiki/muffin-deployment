@@ -83,6 +83,16 @@ begin
   end if;
 end $$;
 
+-- AND IT MUST NOT COMPARE EVERY TICKER WITH EVERY LINE. The map is one jsonb value, which the planner takes for
+-- one row, so it joins row by row: 10,317 tickers against 19,853 US lines passed the worker's two minutes on
+-- 2026-12-28, and no fixture is large enough to show it.
+do $$
+begin
+  if not coalesce((select 'enable_nestloop=off' = any(proconfig) from pg_proc where oid = 'market.apply_cik_map(jsonb)'::regprocedure), false) then
+    raise exception 'apply_cik_map joins the SEC''s map row by row again: with production''s 10,000 tickers it passes the worker''s two-minute limit';
+  end if;
+end $$;
+
 rollback;
 
 \echo 'ok: the cik map applies in one statement, skips non-filers, and is idempotent'

@@ -1,6 +1,7 @@
 CREATE OR REPLACE FUNCTION market.apply_cik_map(p_map jsonb)
  RETURNS integer
  LANGUAGE plpgsql
+ SET enable_nestloop TO 'off'
 AS $function$
 declare
   v_updated integer := 0;

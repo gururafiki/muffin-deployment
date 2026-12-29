@@ -17,7 +17,12 @@ Three ways this goes wrong, all silent:
     as positive payments and carry `sign = -1`, while Yahoo states them negative and carries 1. A
     reported metric is the provider's number times that sign, and nothing else.
 
-So: sample real securities, and for each reported (non-derived) metric assert the served value is
+FIGURES PER SHARE AND SHARE COUNTS ARE LEFT OUT (`metric.share_count_power`): since 2026-12-27 the
+derivation restates them for the splits since the filing, for the shares a receipt stands for and for
+a count stated in thousands, so they equal no filing by design. Banco Macro files 639,413 (thousands)
+and is served 63,941,300 receipts of ten. `stack/supabase/tests/` holds that arithmetic.
+
+So: sample real securities, and for each other reported (non-derived) metric assert the served value is
 exactly the number in `security_statement.data` under that provider's own field name, times the
 provider's `sign`.
 """
@@ -71,6 +76,7 @@ def main() -> int:
     fields = get("metric_source_field?select=metric_code,source_code,statement,field,sign")
     mapping = {(m["metric_code"], m["source_code"], m["statement"]): m["field"] for m in fields}
     signs = {(m["metric_code"], m["source_code"]): int(m["sign"]) for m in fields}
+    restated = {m["code"] for m in get("metric?select=code&share_count_power=not.is.null")}
     if not mapping:
         print("::error::metric_source_field is EMPTY — every metric would silently produce nothing")
         return 1
@@ -151,6 +157,8 @@ def main() -> int:
         }
 
         for m in metrics:
+            if m["metric_code"] in restated:
+                continue
             for stmt_kind in ("income", "balance", "cash"):
                 field = mapping.get((m["metric_code"], m["source_code"], stmt_kind))
                 if field is None:
