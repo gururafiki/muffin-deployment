@@ -33,13 +33,14 @@ begin
     raise exception 'esef needs one axis of each kind, or security_segment_current drops its rows';
   end if;
 
-  -- The index does not hold Germany or Switzerland: a company there is `none`, never `resolvable`.
+  -- The index does not hold Germany, Switzerland or Malta, and stopped collecting Poland and Romania in 2022
+  -- and Czechia in 2020: a company there is `none`, never `resolvable`.
   if exists (select 1 from market.disclosure_coverage
-              where source_code = 'esef' and country_iso2 in ('DE', 'CH')) then
+              where source_code = 'esef' and country_iso2 in ('DE', 'CH', 'MT', 'PL', 'RO', 'CZ')) then
     raise exception 'esef must not cover a country the index does not hold';
   end if;
-  if (select count(*) from market.disclosure_coverage where source_code = 'esef') <> 10 then
-    raise exception 'esef covers % countries, not the 10 measured',
+  if (select count(*) from market.disclosure_coverage where source_code = 'esef') <> 19 then
+    raise exception 'esef covers % countries, not the 19 measured',
       (select count(*) from market.disclosure_coverage where source_code = 'esef');
   end if;
 
@@ -50,7 +51,8 @@ begin
   end if;
 
   foreach label in array array['Ventes hors Groupe', 'Ventas a terceros', 'Intäkter från externa kunder',
-                               'Total net sales', 'Revenue and other income from third parties'] loop
+                               'Total net sales', 'Revenue and other income from third parties',
+                               'Umsatzerlöse', 'Κύκλος εργασιών', 'Vendas', 'Nettó árbevétel'] loop
     if (select role from market.segment_note_rule
          where regulator = 'esef' and rule = 'label' and role = 'revenue' and label ~ pattern
          limit 1) is distinct from 'revenue' then
@@ -67,6 +69,13 @@ begin
                   where regulator = 'esef' and rule = 'label' and role = 'total' and 'Gruppen' ~ pattern) then
     raise exception 'Gruppen (Atlas Copco''s group column) must read as the total';
   end if;
+  -- A place is named in each language the reports use, one pattern a language: longer ones miss the key's size.
+  foreach label in array array['Rumänien', 'Ρουμανία', 'Románia', 'Roemenië', 'Nord- och Sydamerika'] loop
+    if not exists (select 1 from market.segment_note_rule
+                    where regulator = 'esef' and rule = 'revenue_member' and role = 'geography' and label ~ pattern) then
+      raise exception '% must read as a place', label;
+    end if;
+  end loop;
 end $$;
 
 \echo ok: Europe's segment notes are read by rule, and the regulator is enabled
