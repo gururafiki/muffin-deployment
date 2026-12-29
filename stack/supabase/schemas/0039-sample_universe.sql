@@ -32,34 +32,6 @@ begin
     taken := taken + 1;
   end loop;
 
-  -- Negative-cache populations. EXACT, and they have to be: a 20% jump is an alert, and an
-  -- estimate's error bar is wider than that.
-  for r in
-    select c.relname as tbl, a.attname as col
-      from pg_class c join pg_namespace ns on ns.oid = c.relnamespace
-      join pg_attribute a on a.attrelid = c.oid
-     where ns.nspname = 'market' and c.relkind = 'r'
-       and a.attnum > 0 and not a.attisdropped and a.attname like '%\_missing\_at'
-     order by c.relname, a.attname
-  loop
-    begin
-      execute format('select count(*) from market.%I where %I is not null', r.tbl, r.col) into n;
-      insert into market.universe_sample (sampled_at, metric, value)
-           values (ts, format('missing.%s.%s', r.tbl, r.col), n) on conflict do nothing;
-
-      -- ABOUT TO LAPSE. The negative caches expire at 30 days, so a mark older than 23 days is
-      -- work returning to a backlog within the week. Without this the backlog simply jumps and
-      -- nothing explains it.
-      execute format(
-        'select count(*) from market.%I where %I is not null and %I < now() - interval ''23 days''',
-        r.tbl, r.col, r.col) into n;
-      insert into market.universe_sample (sampled_at, metric, value)
-           values (ts, format('expiring.%s.%s', r.tbl, r.col), n) on conflict do nothing;
-      taken := taken + 2;
-    exception when others then null;
-    end;
-  end loop;
-
   -- FRESHNESS. The age in hours of the newest row per timestamped table, discovered rather than
   -- listed — 449 ms for all of them, slowest 141 ms. An AGE rather than a timestamp so a panel
   -- can threshold it without knowing when it was sampled.
@@ -109,9 +81,8 @@ begin
   exception when others then null;
   end;
 
-  -- GROWTH. Whether the universe is still being extended — i.e. whether `promote-wave` and the
-  -- fund ingest are doing anything. A flat line here with a healthy backlog means promotion has
-  -- stopped, which nothing else reports.
+  -- GROWTH. Whether the universe is still being extended — whether promotion and the fund
+  -- filings are adding companies.
   begin
     select count(*) into n from market.security where first_seen_at > now() - interval '7 days';
     insert into market.universe_sample (sampled_at, metric, value)
@@ -121,22 +92,6 @@ begin
          values (ts, 'growth.securities_30d', n) on conflict do nothing;
     taken := taken + 2;
   exception when others then null;
-  end;
-
-  -- THE SCHEDULER ITSELF. With GitHub Actions gone, pg_cron is the only thing driving the
-  -- pipeline and its failure is silent — the data just stops. `minutes_since_tick` is what the
-  -- "scheduler has gone silent" alert watches; the rotation fires every 5 minutes, so anything
-  -- past 30 means it has stopped.
-  begin
-    insert into market.universe_sample (sampled_at, metric, value)
-    select ts, m, v from (
-      select 'scheduler.ticks_1h' as m, ticks_1h::numeric as v from market.scheduler_health()
-      union all select 'scheduler.failed_1h', failed_1h from market.scheduler_health()
-      union all select 'scheduler.minutes_since_tick', minutes_since_tick from market.scheduler_health()
-    ) s where v is not null
-    on conflict do nothing;
-    taken := taken + 3;
-  exception when others then null;   -- no pg_cron in the test image
   end;
 
   -- EXACT, because market-verify.yml asserts floors on exactly these.
