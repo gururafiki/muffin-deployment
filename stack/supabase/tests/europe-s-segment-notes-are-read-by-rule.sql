@@ -76,6 +76,14 @@ begin
       raise exception '% must read as a place', label;
     end if;
   end loop;
+  -- Finnish reports name their places in Finnish: read as businesses otherwise (Harvia, Wärtsilä).
+  foreach label in array array['Liikevaihto maantieteellisesti', 'Liikevaihto maittain'] loop
+    if (select role from market.segment_note_rule
+         where regulator = 'esef' and rule = 'heading' and label ~ pattern
+         order by priority desc limit 1) is distinct from 'geography' then
+      raise exception 'the heading % must read as geography', label;
+    end if;
+  end loop;
 end $$;
 
 \echo ok: Europe's segment notes are read by rule, and the regulator is enabled
