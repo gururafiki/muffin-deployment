@@ -84,6 +84,13 @@ begin
       raise exception 'the heading % must read as geography', label;
     end if;
   end loop;
+  -- `Region Americas` is a place, and a region named for nothing on the compass is not.
+  if not exists (select 1 from market.segment_note_rule
+                  where regulator = 'esef' and rule = 'member' and role = 'geography' and 'Region Americas' ~ pattern)
+     or exists (select 1 from market.segment_note_rule
+                 where regulator = 'esef' and rule = 'member' and role = 'geography' and 'Region Energi' ~ pattern) then
+    raise exception 'a region is a place only where its name says where it is';
+  end if;
 end $$;
 
 \echo ok: Europe's segment notes are read by rule, and the regulator is enabled
