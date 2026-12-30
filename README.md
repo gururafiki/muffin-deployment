@@ -16,26 +16,9 @@ config/      service configs (searxng, opensandbox, firecrawl)
 Images come from the sibling repos: `muffin-agent`, `openbb-mcp-docker`, `agent-chat-ui-docker`,
 `nuq-postgres-docker` (all `ghcr.io/gururafiki/*`).
 
-**`openbb-mcp-docker` is deployed twice, as two services from ONE image.** `openbb-core`
-hard-depends on fastapi/uvicorn, so the OpenBB Platform REST app ships in the same image as
-the MCP server — `openbb-api` is just a different command against it:
-
-| Service | Command | Port | Used by |
-|---|---|---|---|
-| `openbb-mcp` | `openbb-mcp` (image default) | 8001 | the agent's data-collection tools (MCP) |
-| `openbb-api` | `uvicorn openbb_core.api.rest_api:app` | 6900 | the `market-refresh` edge function (plain REST) |
-
-Neither is exposed through Traefik — both are overlay-internal and carry the provider API
-keys. Browse the REST surface at `/docs` (278 routes) or `/openapi.json`. The route convention
-is `obb.x.y.z` → `/api/v1/x/y/z`, but it is **not perfectly regular**: compare
-`/api/v1/equity/price/performance` (slash) with `/api/v1/etf/price_performance` (underscore).
-Check `/openapi.json` before adding a caller.
-
-Provider notes worth not re-deriving: **finviz and yfinance need no API key**, and
-`equity/compare/groups` (the sector/country/industry performance endpoint) is finviz-only and
-**US-listed stocks only**. finviz's per-symbol `price_performance` is **broken upstream** — it
-duplicates the first character of the symbol (`AAPL` → `'AAAPL' is not in list`, HTTP 422) — so
-per-symbol performance must use **fmp**, which needs `FMP_API_KEY`.
+`openbb-mcp-docker` runs as `openbb-mcp`, the agent's market-data tools. It is internal to the overlay and
+carries the provider API keys. The ingestion does not call it: `muffin-ingest` imports the OpenBB
+library and calls the providers itself.
 
 ## One-command deploy (single `terraform apply`)
 
@@ -245,8 +228,7 @@ gunzip -c <file>.sql.gz | sudo docker exec -i "$(sudo docker ps -qf name=muffin_
 The stack ships a self-hosted Supabase adapted from the official
 [docker self-hosting guide](https://supabase.com/docs/guides/self-hosting/docker):
 `supabase-db` (Postgres 17), `supabase-auth` (GoTrue), `supabase-rest` (PostgREST),
-`supabase-realtime`, `supabase-storage` (+`supabase-imgproxy`), `supabase-functions`
-(edge runtime), `supabase-kong` (public gateway at `https://<supabase_subdomain>.<domain>`),
+`supabase-realtime`, `supabase-storage` (+`supabase-imgproxy`), `supabase-kong` (public gateway at `https://<supabase_subdomain>.<domain>`),
 `supabase-meta` + `supabase-studio` (admin, behind Cloudflare Access at
 `https://<studio_subdomain>.<domain>`). Analytics/Logflare and the Supavisor pooler are
 deliberately omitted (heavy; Postgres stays overlay-internal — nothing publishes 5432).
@@ -302,44 +284,7 @@ the `market` schema failed before `02` created it. The playbook now pipes the gl
 | `08-instrument-prices.sql` | `market.prices` — daily closes (~400-day window) behind the stock-page chart |
 | `09-market-rls.sql` | **RLS on every `market` table** — public read policy, writes service-role only |
 
-Refresh resources (`POST /functions/v1/market-refresh` with `{"resource": "..."}`): the table
-under [The resources](#the-resources). The performance and price resources that were listed here
-(`sector-`, `country-`, `instrument-performance`, `instrument-prices`) moved to Dagster with the
-price family: returns are `market.performance` (a view over `security_return` and `index_return`)
-and the chart reads `market.price_series` (over `price_bar`). `instrument-profile`, which wrote
-`market.instruments`' sector, industry and cap, retired on 2026-10-18: all 35 curated equities
-resolve to a security the Dagster company lane visits, and `instrument_current` reads it.
-
-**Forcing a refresh.** `begin_refresh` skips while data is inside its TTL, which is correct but
-gets in the way when the data is fresh and *wrong*. Pass `force` — **service-role only**, since
-the anon key is public and a public cache-buster is a free way to hammer the provider:
-
-```bash
-curl -X POST "https://supabase.<domain>/functions/v1/market-refresh" \
-  -H "apikey: $SERVICE_ROLE" -H "Authorization: Bearer $SERVICE_ROLE" \
-  -H "Content-Type: application/json" \
-  -d '{"resource":"security-wikidata-industries","force":true}'
-```
-
-`force` bypasses the TTL and the error backoff but **not** the in-flight lock — two concurrent
-forced refreshes still collapse into one upstream fetch.
-
-**Scheduled warm-up — a pg_cron ROTATION inside the database** (migration 133), not a GitHub
-workflow. `market.cron_tick()` fires every 5 minutes and posts the NEXT resource from
-`market.cron_resource`, so 38 resources make a full sweep every 3.2 hours and **cannot burst** —
-seventeen back-to-back is what tripped yfinance's rate limit on 2026-08-13.
-`observability-sample` is not in the rotation; it touches no provider and gets its own hourly job.
-
-It moved out of GitHub Actions because the schedule was not being honoured. Measured over four
-days: **19 runs against 32 expected**, every one 19–127 minutes late, gaps from 2.5 to **13.3
-hours** against a nominal 3. That last figure exceeded the 12-hour "resource has stopped
-succeeding" alert, so the scheduler's flakiness would eventually have fired our own alarm.
-
-Reads are stale-while-revalidate, so a visitor is never blocked — the warm-up only stops the FIRST
-visitor after a TTL expiry seeing stale values. Every resource self-skips inside its TTL, and a
-`skipped` reply counts as success: that is the warm-up finding data already fresh.
-
-**`priced = false`** (cash, a bond yield) is excluded from the performance refresh on purpose:
+**`priced = false`** (cash, a bond yield) has no performance on purpose:
 a price return there is meaningless rather than missing, so the UI shows no number.
 
 ### The `market` schema (market data for muffin-ui)
@@ -350,18 +295,9 @@ data types add ROWS, not tables. Since 2026-09-12 it is a VIEW over `security_re
 `index_return`, which the Dagster price lanes write.
 
 The app **reads the schema directly over PostgREST** (`supabase.schema('market')`) — there is no
-API server in the path, which is why reads are fast and work before sign-in. **Writes come from
-the Dagster lanes in `muffin-ingest`** (prices, the universe, company data, the SEC family,
-segments, news, earnings and macro), and from the few resources still on the **`market-refresh`
-edge function** (`stack/supabase/functions/market-refresh/`). Requires `market` in
-`PGRST_DB_SCHEMAS` on **both** `supabase-rest` and `supabase-studio`.
-
-For the edge function's resources, freshness is **stale-while-revalidate**: a reader always gets
-what is in the table and never
-waits on OpenBB; a stale row triggers a background refresh. Because the anon key is public,
-`market.begin_refresh()` is an atomic claim that returns false if a refresh is in flight, if
-one succeeded within the TTL, or if the last attempt failed and is still cooling off — so
-concurrent triggers collapse into at most one upstream fetch.
+API server in the path, which is why reads are fast and work before sign-in. **Every write comes
+from the Dagster lanes in `muffin-ingest`** ([What writes the market data](#what-writes-the-market-data)).
+Requires `market` in `PGRST_DB_SCHEMAS` on **both** `supabase-rest` and `supabase-studio`.
 
 `04-market-reference.sql` was **generated** from muffin-ui's authored constants rather than
 transcribed. It carries two different conflict rules on purpose: schemes, groups and countries
@@ -371,7 +307,7 @@ reference data meant to be corrected in Studio, and a redeploy must not revert a
 force a reset, delete that scheme/lens's rows first.
 
 `market.countries.etf_symbol` is the single-country ETF used as each country's equity-market
-proxy; the refresh reads it from the table, so a corrected proxy takes effect with no redeploy.
+proxy; the index lane reads it from the table, so a corrected proxy takes effect with no redeploy.
 
 
 ### Segments: the regulator control tables
@@ -413,11 +349,9 @@ disabled — which Supabase's advisor flags as `rls_disabled_in_public`, and whi
 | Tables | RLS | Policy | Effect |
 |---|---|---|---|
 | reference + market data (9 tables) | on | `for select to public using (true)` | public read; **no** write policy, so writes are impossible even if a grant were added by mistake |
-| `refresh_log` | on | **none** | RLS with zero policies denies every ordinary role; only `service_role` (BYPASSRLS) can touch the refresh mutex |
 
-`service_role` bypasses RLS, so the `market-refresh` edge function is unaffected. Verified by
-behaviour, not just flags: anon reads, anon writes are refused, `refresh_log` is invisible to
-anon, and service_role can still read, write and call `begin_refresh`.
+`service_role` and the ingestion's `ingest_rw` bypass RLS. Verified by behaviour, not just flags: anon
+reads, and anon writes are refused.
 
 **LangGraph's tables in `public` are deliberately NOT given RLS**, even though the advisor flags
 them too. They are already unreachable — `03-security.sql` revokes anon/authenticated and
@@ -524,7 +458,7 @@ sudo docker exec $NEW pg_restore -U postgres -d postgres --no-owner /tmp/langgra
 
 **Step 6 is now automatic.** `langgraph-postgres` is wrapped in
 `{% if not use_supabase_db %}` in the stack template, so once the flag is true the service is
-simply not rendered — freeing its 1 GB, which is what pays for the `openbb-api` service. Its
+simply not rendered — freeing its 1 GB. Its
 `langgraph-data` **volume is deliberately still declared**: the pre-cutover data stays on disk,
 so flipping the flag back really is a rollback. Nothing here deletes it; that needs an explicit
 `docker volume rm`.
@@ -575,22 +509,21 @@ only `TSMWF`, `SAPGF`) and 12 are not securities at all (`USD`, `US10Y`, `BTC`, 
 carries a nullable `security_id`, and `instrument_current` merges the two: curated columns win for
 editorial fields, the linked security supplies provider-refreshed ones.
 
-### The refresh model — who calls what, and when
+### What writes the market data
 
-Every write to the `market` schema goes through ONE edge function, `market-refresh`, dispatched by
-a `resource` name. Reads never go through it: the app reads the tables directly over PostgREST,
-which is why a page renders instantly even while a refresh is in flight.
+Dagster, in `muffin-ingest`: one image runs its code location, daemon and webserver
+(`muffin-dagster.<domain>`, behind Access). Each family of data is a set of lanes with their own schedule
+or sensor, and each asset declares how old it may get. The list of lanes is Dagster's own, so it is
+not repeated here. To run one by hand, use the `muffin-dagster-operations` skill.
 
-**Three things can trigger a refresh, and only one is automatic.**
+The database's timer (pg_cron) runs only what watches the pipeline: the three samples and the clean-up
+([Observability](#observability-grafana-prometheus-portainer)).
 
-| Trigger | Who | When | Credential |
-|---|---|---|---|
-| `market.cron_tick()` | pg_cron, in the database | one resource every 5 min (full sweep ~3.2 h) | service-role, from `vault` |
-| stale-while-revalidate | the app itself | a reader touches a row past `stale_after` | anon key |
-| manual | you | on demand | anon, or service-role for `force` |
+The app writes one thing: the Track button calls `market.promote_listing` (admins only, below).
 
-Every resource self-skips inside its TTL, so a warm-up pass costs almost nothing when the data is
-fresh.
+Until 2026-12-27 an edge function, `market-refresh`, wrote this data on a rotation of its own. It went
+with its scheduler, its service and `openbb-api`
+([how](https://github.com/gururafiki/muffin/blob/main/docs/specs/2026-12-27-finishing-the-ingestion-move.md)).
 
 **`market-verify.yml` runs separately at 03:30 UTC and asserts the result AS ANON**, and it stays in
 GitHub Actions deliberately — it is a black-box test of the path a visitor takes. Run inside the
@@ -599,12 +532,6 @@ timeout, PostgREST's schema cache and Cloudflare: still checking data shape, no 
 things it exists to catch. The PGRST205 incident — fifteen tables 404ing over the API while
 perfectly present in Postgres — is precisely the bug only an external reader finds. (It moved 03:00
 → 03:30 to stop colliding with the nightly `pg_dumpall`.)
-
-**It checks what the Dagster lanes write, and nothing else** (since 2026-11-08). The checks over data
-the edge function still writes left it: resource health, the frozen `*_missing_at` marks and the
-retention of edge-pruned tables. Grafana's alerts judge those resources. Segment reconciliation,
-the segment spine and the business-lines anon probes came back on 2026-11-16, once all four
-regulators' segments were Dagster lanes (Phase 6 step 7).
 
 Its zero-expected invariants live in **`market.data_defect`** (migration 134), a view with two
 consumers that cannot drift: market-verify asserts on it over HTTP as anon, and the hourly sampler
@@ -616,94 +543,10 @@ venues.
 `extreme_1y_returns` is deliberately a **gauge**, not an invariant: of 40 securities returning
 ≥ +300%, 34 were real, and SNDK really is up ~2,700%. Recorded, never asserted on.
 
-### The resources
-
-| Resource | Writes | Upstream | TTL |
-|---|---|---|---|
-| `security-refresh` | nothing itself: queues one security's Dagster `yahoo_companies` partition with `force: true` | — | 1 min |
-
-The table lists the main ones; the function's `EXTRA_TTL_MINUTES` map is the complete list, with
-each resource's TTL.
-
-**Retired: the price family (D2, 2026-09-12), the universe family (2026-09-26), the Yahoo
-company family (2026-10-18), the SEC family (2026-10-25 and 2026-11-07), the segment
-readers with the three regulators' filing walkers (Phase 6, 2026-11-14 to 11-16), and news,
-earnings and macro (Phase 6b, 2026-11-21/22).** Prices, returns and FX moved to Dagster (`muffin-ingest`), and
-`market.performance` became a view over `security_return` and `index_return`; fund holdings, the
-venue directory, symbology and the CIK and NSE registries followed; then Yahoo's company data
-(`yahoo_companies`, a seventh of the universe a day from 03:30 UTC) and the metric derivation
-(`derived_security_metrics`, at :17 and :47). The rotation rows are disabled, and the function refuses a direct call with
-**410** and the lane that replaced it — before the admin gate, so the answer does not depend on who
-asks. Until 2026-09-25 an admin's call still reached the old handlers, and `fx-rates` would have
-written `market.fx_rate` beside the lane that owns it. The handlers themselves, their helper modules
-and their ten `pending_*` views were deleted on 2026-09-30 (Phase 3, stage 1c). `logic-check.ts`
-holds the refusal list equal to the migrations' `-- RETIRES:` markers.
-
-| Retired | Now |
-|---|---|
-| `security-prices`, `instrument-prices` | Dagster `price_bar` — read `market.price_series` |
-| `security-daily-history`, `security-price-history` | Dagster `price_bar_history` — read `market.price_series` |
-| `security-performance`, `instrument-performance` | Dagster `security_return` — read `market.performance` |
-| `sector-performance`, `country-performance`, `group-performance` | Dagster `daily_indices` (`index_return`) — read `market.performance` |
-| `fx-rates` | Dagster `daily_fx` — read `market.fx_rate` |
-| `fund-holdings` | Dagster N-PORT discovery (`fund_holding`, `discovered_security`) — read `market.fund_holdings` |
-| `exchange-listings` | Dagster venue sweep (`venue_listing`) — read `market.untracked_listing` |
-| `security-tickers`, `security-local-symbols`, `security-yahoo-symbols`, `security-symbol-repair` | Dagster symbology ladder (`security_symbology`) |
-| `promote-wave`, `promote-listing` | the `market.promote_listing` RPC, which the Track button calls; waves move to Dagster (Phase 3, stage 4) |
-| `sec-cik-map`, `in-symbols` | Dagster registries (`security_cik`, `security_nse_filer`) |
-| `derive-classifications` | Dagster `security_classification` — read `market.security_taxonomy` |
-| `security-profiles`, `security-industries` | Dagster company lane (`yahoo_companies`) — read `market.security_taxonomy` |
-| `security-profile-detail`, `security-management` | Dagster company lane — read `market.security_profile`, `market.security_officer` |
-| `security-fundamentals`, `security-share-stats` | Dagster company lane — read `market.security_fundamentals`, `security_share_stats`, `security_estimate` |
-| `security-quarters` | Dagster company lane — Yahoo's annual and quarterly statements, with their currency |
-| `instrument-profile` | Dagster company lane — read `market.instrument_current` |
-| `security-dividends` | Dagster price lane (`yahoo_corporate_action`, from the chart's events) — read `market.security_corporate_action` |
-| `security-corporate-actions` | Tiingo, retired 2026-10-25; the same Dagster price lane — read `market.security_corporate_action` |
-| `security-metrics` | Dagster `derived_security_metrics` — read `market.security_metric` |
-| `security-statements`, `security-xbrl` | Dagster SEC filer lane (`sec_statement`, then `derived_security_metrics`) — read `market.security_statement_current`, `market.security_metric` |
-| `security-filings`, `security-filing-history` | Dagster SEC filer lane (`sec_filing`, `filer_profile`) — read `market.security_recent_filings` |
-| `security-insider` | Dagster SEC Form 4 lane and the insider data sets — read `market.security_insider_summary` |
-| `security-eps-history` | unscheduled since 2026-08-28; `earnings-history` writes `market.security_eps_history` |
-| `security-price-targets` | finviz moved its quote page (2026-11-04); since 2026-11-08 the Dagster company lane's `yahoo_analyst_action` — read `market.security_analyst_action` |
-| `security-segments` | Dagster SEC segment lane (`raw_sec_instance` → `sec_segment`) — read `market.security_segment_current` |
-| `security-cn-segments`, `cn-filings` | Dagster CNINFO lane (`raw_cninfo_filings` → `cninfo_segment`) |
-| `security-kr-segments`, `kr-filings` | Dagster DART lane (`raw_dart_filings` → `dart_segment`) |
-| `security-in-segments`, `in-filings` | Dagster NSE lane (`raw_nse_filings` → `nse_segment`) |
-| `earnings-calendar`, `earnings-history` | Dagster `nasdaq_earnings_window` (07:10 UTC, the last 7 days and the next 21) and `yahoo_earnings` in the company job — read `market.security_next_earnings`, `market.security_earnings_history` |
-| `security-news` | Dagster `raw_yahoo_news` → `company_news` in the company job (Yahoo's RSS feed, each company weekly) — read `market.security_news` |
-| `macro-indicators` | Dagster `macro_daily` (07:40 UTC, one partition per enabled `macro_indicator` row) — read `market.macro_current` |
-| `facets-refresh` | pg_cron `muffin-facets` runs `market.refresh_facets()` as postgres, off the 8 s RPC ceiling |
-
-The Yahoo company family's handlers, their helper modules (`fundamentals.ts`, the live provider
-check `check.ts`) and their eight `pending_*` views were deleted on 2026-10-24 (Phase 4 step 10), so
-a rollback is now a revert of that change, not a re-enabled row. The SEC family's handlers
-(`security-xbrl`, `-filings`, `-filing-history`, `-insider`, `-statements`, `-eps-history`) went on
-2026-11-08 (Phase 5 step 10), with finviz's `security-price-targets`, Tiingo's
-`security-corporate-actions`, `derive-classifications`, and the helper modules only they used
-(`tiingo.ts`, `alpha-vantage.ts`). Their five backlog views had gone with the retirement, because
-they are what the backlog alerts sample. The segment parsers and filing walkers (`security-segments`,
-`security-{cn,kr,in}-segments`, `{cn,kr,in}-filings`) went on 2026-11-20 (Phase 6 step 8), with every
-module only they used (`segments.ts`, `xbrl.ts`, `dart.ts`, `in.ts`, `cn.ts`, `cn-pdf.ts`) and their
-checks; the parsers live in muffin-ingest now. All of them still answer 410 from the `RETIRED` list.
-
-**Every `security-*` resource is an INCREMENTAL BACKLOG**, not a full pass: it claims a page ordered
-by fund weight, works until its ~55s deadline, and leaves the rest. Two rules they all share, both
-learned the hard way:
-
-- **A negative cache is mandatory.** Each has a `*_missing_at` column so a security the provider
-  cannot answer for stops being re-asked for 30 days. Without one, unanswerable rows crowd out
-  answerable ones forever — rediscovered four times, which is why there are four such columns.
-- **A whole batch failing is an OUTAGE, not a batch of bad symbols.** If every symbol also fails
-  alone, nothing is negative-cached. Draining aggressively once tripped a rate limit and marked
-  1,369 perfectly good securities unanswerable for 30 days.
-
-**TTLs are pre-launch values — deliberately long.** Nobody is watching these numbers yet and every
-refresh spends someone's free-tier quota. Tightening them at launch is tracked in `todos.md`.
-
 ### Making yourself an admin
 
-Refresh is **admin-only** — any holder of the published anon key could otherwise spend the
-deployment's provider quota. Admin is a Supabase-native claim: `app_metadata.role = 'admin'`.
+Tracking a company from the app is **admin-only**: each one tracked spends a share of the providers'
+free quotas from then on. Admin is a Supabase-native claim: `app_metadata.role = 'admin'`.
 
 **`app_metadata`, never `user_metadata`.** A signed-in user can write their own `user_metadata`
 through the ordinary auth API, so a role kept there is self-assignable and worth nothing.
@@ -730,27 +573,7 @@ select email, raw_app_meta_data->>'role' as role from auth.users where email = '
 
 To revoke: `set raw_app_meta_data = raw_app_meta_data - 'role'`.
 
-Once the claim is live the app shows a **Refresh** control on each market page, and
-`market-refresh` accepts your user token directly. Without it the endpoint answers **403** and the
-control is not rendered at all.
-
-### Running one by hand
-
-```bash
-# Any resource, from the node (respects the TTL). The rotation calls this same path:
-docker exec -i "$(docker ps -qf name=muffin_supabase-db | head -1)" \
-  psql -U postgres -c "select market.cron_post('security-wikidata-industries')"
-
-# Directly, with `force` to bypass the TTL — SERVICE-ROLE ONLY, because the anon key is public
-# and a public cache-buster is a free way to hammer the provider:
-curl -X POST "https://supabase.<domain>/functions/v1/market-refresh" \
-  -H "apikey: $SERVICE_KEY" -H "Authorization: Bearer $SERVICE_KEY" \
-  -H 'Content-Type: application/json' \
-  -d '{"resource":"security-wikidata-industries","force":true}'
-```
-
-`force` clears the TTL and the error backoff but **not** the in-flight lock, so concurrent forced
-refreshes still collapse into one upstream fetch.
+Once the claim is live, the Markets search offers **Track** beside a listing that is not followed yet.
 
 ### Adding an ETF (no deploy)
 
@@ -767,7 +590,7 @@ refreshes still collapse into one upstream fetch.
 3. Nothing to call here either. Dagster's `security_classification` turns the new holdings into
    sector and country membership as soon as `fund_holding` lands (it also runs daily at 05:44 UTC).
    To force it: `dagster_gql.py materialize --assets security_classification --reason <why>`
-   (skill `muffin-dagster-operations`). The edge `derive-classifications` answers 410.
+   (skill `muffin-dagster-operations`).
 
 To make a country drillable in the UI it also needs `market.countries.etf_symbol` set: the Dagster
 `daily_indices` lane reads it as that country's proxy, for each country with a `market.index_scope`
@@ -775,18 +598,6 @@ row.
 
 Retire a fund with `enabled = false` — its holdings history is kept. `notes` is respected by the
 migrations, so a hand edit is never reverted by a redeploy.
-
-### What is missing, in one place
-
-- **Sector classification is US-only** — it derives from the 11 US sector SPDRs, so a non-US
-  security has no sector and a sector page filtered to a non-US country is empty.
-- **Per-security % change covers only the 35 curated symbols**, so most constituents show no number.
-- **Market cap and fundamentals are absent** — FMP's free tier gates them per SYMBOL.
-- **Sector returns are US-listed only** (finviz sector groups, now read by Dagster's
-  `daily_indices`). Do not present them as global, and do not present them on a country page as if
-  they were that country's.
-- **Only US-registered funds file N-PORT**, so non-US UCITS funds cannot be tracked at all.
-- Full list, with what each would take: the umbrella `todos.md`.
 
 ### Things that will bite you
 
@@ -799,8 +610,6 @@ migrations, so a hand edit is never reverted by a redeploy.
 - **Fund weights do not sum to 100** (EWT's filing sums to 110.38). The `*_weight` views
   renormalise; anything else must too.
 - **A PostgREST `in.()` filter is a URL** — 500 ISINs is 6.5 KB and the proxy returns a bare 502.
-- **Ticker resolution is incremental** by design (OpenFIGI anonymous is 25 req/min × 10). Setting
-  the free `OPENFIGI_API_KEY` raises it to 250 × 100 and clears the backlog in one pass.
 - **Only US-registered funds file N-PORT**, so a non-US UCITS fund cannot be tracked at all.
 
 ## Observability (Grafana, Prometheus, Portainer)
@@ -814,58 +623,38 @@ The split is by the SHAPE of the data, not by tool preference:
 
 | | Store | Retention | What |
 |---|---|---|---|
-| Slow, semantic, permanent | **Postgres** (`market.*`) | 400 days | backlog depth, per-run outcomes, universe coverage |
+| Slow, semantic, permanent | **Postgres** (`market.*`, and Dagster's own database) | 400 days; Dagster's runs for as long as it keeps them | lanes, runs and checks; coverage and data quality |
 | Fast, high-cardinality, disposable | **Prometheus** | 15 days | container memory, request latency, cache hit ratio |
 | Agent calls | **LangSmith + Langfuse** | (hosted) | every LLM call, token count and trace |
 
-Grafana reads BOTH, so one dashboard shows backlog depth beside container memory. Because it has a
+Grafana reads BOTH, so one dashboard shows coverage beside container memory. Because it has a
 Postgres datasource, **the domain metrics need no exporter at all** — a panel is a `SELECT`.
 
-**The load-bearing rule: Grafana reads SAMPLES, never the live `pending_*` views.** Counting all 26
-costs ~8.4s (measured 2026-08-27; `pending_prices` alone is 5,380 ms, above the 8s statement
-timeout the PostgREST role carries). A dashboard on a 30s refresh would run that continuously
-against the database the app reads. `market.backlog_sample` is written 16 times a day and every
-panel reads that. `sample_universe` once looked cheap too (771 ms, measured warm) and is **17.6 s**
-today (2026-10-03), so it runs from its own pg_cron job rather than as a PostgREST RPC: from
-2026-09-26 every RPC call was cancelled at the 8 s ceiling while the run still reported success.
-`sample_coverage` (8.6 s cold) and `sample_quality` (4.4 s) followed it the same day, for the same
-reason: a sample that grows with the data does not belong under a fixed RPC ceiling.
+**The load-bearing rule: Grafana reads SAMPLES, never a view that scans the universe.** A dashboard on a
+30-second refresh would run it continuously against the database the app reads. The samples run from the
+database's timer as `postgres`, not as PostgREST calls: a sample's input grows with the data, and a call
+is cancelled at 8 seconds.
 
 ### Where the data comes from
 
-- **`market.refresh_run`** — one row per `market-refresh` invocation, written by a wrapper around
-  the handler in `functions/market-refresh/index.ts`. Not at the ~40 `return json(...)` sites: a
-  resource added below one of them would be silently unrecorded. `written`/`remaining`/`failed`
-  are GENERATED from the report jsonb, so they cannot drift from it.
-- **`market.backlog_sample`** — written by the `observability-sample` resource, on its **own
-  hourly pg_cron job** (`muffin-observability`, :04). It is deliberately NOT in the rotation: it
-  touches no external provider, so it is free to run often, and its rate is exactly what decides
-  whether a dashboard draws a line or a single dot. 24 samples a day at no provider cost. It stays
-  in the edge function because it is a LOOP: one RPC per backlog, with a planner-estimate fallback,
-  and the error row written by the caller, since a timeout aborts the function's own transaction.
-- **`market.universe_sample`** — written by `market.sample_universe()`, called directly by the
-  pg_cron job `muffin-universe` (:05) as `postgres`, with a 60 s statement timeout set in the job's
-  own command. Not through the edge function: one RPC is one statement under the PostgREST role's
-  8 s limit, and the sample takes ~18 s. The `defect.*`, `dist.*` and `provenance.*` families come
-  from `market.sample_quality()`, on the pg_cron job `muffin-quality` (:06), the same way.
-- **`market.coverage_sample`** — written by `market.sample_coverage()` on the pg_cron job
-  `muffin-coverage` at 05:23 and 17:23 UTC, as `postgres` with a 120 s timeout, plus one sample at
-  the end of every deploy. Neither job writes a `refresh_run` row, so the alert "An observability
-  sample has stopped arriving" watches the samples' own age instead.
-- **`market.security_segment_spine`** — refreshed by `market.refresh_segment_spine()` on the pg_cron
-  job `muffin-segment-spine` (:16, hourly) as `postgres` with a 300 s timeout. The function records
-  each refresh as `segment_spine.duration_ms` and `segment_spine.rows` in `universe_sample`; a
-  failed refresh rolls its record back, so the record's age is what the alert above reads
-  (market-verify read it too, until it narrowed to Dagster data on 2026-11-08). It was a PostgREST RPC inside `facets-refresh` until 2026-10-03, and from 09-23 it
-  timed out at the 8 s ceiling on every run.
+- **Dagster's own database** (`muffin-dagster` datasource): every run, sensor tick, asset check and
+  freshness deadline. The Pipeline dashboard reads nothing else, so a new lane appears on it by itself.
+- **`market.universe_sample`** — `market.sample_universe()`, on the pg_cron job `muffin-universe` (:05,
+  hourly). The `defect.*`, `dist.*` and `provenance.*` families come from `market.sample_quality()` on
+  `muffin-quality` (:06). `market.update_segment_spine()` records each update of the business-lines
+  table there too.
+- **`market.coverage_sample`** — `market.sample_coverage()` on `muffin-coverage`, at 05:23 and 17:23 UTC,
+  plus one sample at the end of every deploy. The alert "An observability sample has stopped arriving"
+  watches all three by the samples' own age, and "A pg_cron job is nearing its time bound" by how long
+  each takes.
 - **`http-cache` `/metrics`** — Lua counters in `stack/proxy/nginx.conf`, exposed on the overlay
   only. `provider` is set explicitly per location, never derived from `$proxy_host` (two locations
   share `query2.finance.yahoo.com`).
 - **`muffin-egress.py`** — a systemd unit capturing TLS **ClientHello** packets and reading the
   `server_name` (SNI) in plaintext, giving `muffin_egress_connections_total{host,container}` for
   **every container, with no per-service configuration**. It is the only thing that sees
-  openbb-api's own calls to yfinance, firecrawl's scraping and the agent's LLM traffic — none of
-  which traverse `http-cache`. The BPF filter runs in the KERNEL (25 instructions), so only
+  what the agent's OpenBB server asks its providers, firecrawl's scraping and the agent's LLM traffic —
+  none of which traverse `http-cache`. The BPF filter runs in the KERNEL (25 instructions), so only
   ClientHellos reach userspace: measured **10 MB RSS, 0% CPU**.
 
   **It counts CONNECTIONS, not requests** — keep-alive reuses one connection for many, so it is an
@@ -873,9 +662,8 @@ reason: a sample that grows with the data does not belong under a fixed RPC ceil
   `docker_gwbridge` address (what egress actually originates from) back to the swarm service via
   the container's SandboxID, because `docker inspect` exposes only the overlay IP.
 
-  A forward proxy cannot do this: openbb-api carries `aiohttp`, which ignores `*_PROXY` unless
-  `trust_env=True`, and modern yfinance fetches through `curl_cffi` — it would have missed the most
-  important provider and reported a confident zero.
+  A forward proxy cannot do this: `aiohttp` ignores `*_PROXY` unless `trust_env=True`, and yfinance
+  fetches through `curl_cffi`.
 - **Traefik, node-exporter, postgres-exporter** — scraped by Prometheus. **There is no cAdvisor:**
   this node runs Docker on the containerd image store, so the graph-driver layout cAdvisor reads
   (`/mnt/data/docker/image/overlayfs/layerdb`) does not exist and it reports zero containers.
@@ -884,17 +672,17 @@ reason: a sample that grows with the data does not belong under a fixed RPC ceil
   wrapper writing node-exporter's textfile collector — coarser (no per-container network or disk IO,
   60s rather than 30s) and it actually works.
 
-**Known blind spot, stated rather than discovered later:** yfinance / finviz / FMP calls made
-*inside* `openbb-api` do not traverse `http-cache`. The rate-limit signal that matters most
-therefore comes from `refresh_run.error` and `report`, not from the cache counters.
+**What `http-cache` cannot see:** the requests openbb makes from inside the ingestion worker. The worker
+counts those itself (`muffin_ingest_provider_*`).
 
-### The four dashboards
+### The dashboards
 
 | Dashboard | Answers |
 |---|---|
-| **Pipeline** | Is ingestion working? Backlog depth, run outcomes, rows written, recent failures |
+| **Pipeline** | Is ingestion working? Lanes against their deadlines, runs, failures, queue waits and checks |
 | **Providers & cache** | Hit ratio, requests/s and p95 per provider, non-2xx by class, and the hourly cache canary |
-| **Universe** | Securities/holdings/coverage over time, negative-cache populations, table sizes |
+| **Universe** | Securities and holdings over time, table sizes |
+| **Data coverage**, **Business lines** | How complete each kind of data is, by country, sector and size |
 | **Node & services** | Per-container memory **as a share of its own limit**, CPU, disk, Traefik |
 
 They are git-tracked JSON in `stack/observability/grafana/dashboards/` and provisioned from disk,
@@ -903,17 +691,17 @@ anything worth keeping goes into the file.
 
 ### Alerts
 
-Nine rules, each modelled on a failure this pipeline has actually had. E-mail via the shared
-`smtp_*` credentials (Resend). If `alert_email_to` is unset, Grafana still evaluates every rule and
-shows firing alerts — it just cannot mail them.
+Each rule is modelled on a failure this pipeline has had. E-mail goes through the shared `smtp_*`
+credentials (Resend). If `alert_email_to` is unset, Grafana still evaluates every rule and shows firing
+alerts — it just cannot mail them. All of them are in `provisioning/alerting/rules.yml`; the main ones:
 
 | Alert | The failure it is modelled on |
 |---|---|
-| Resource has not succeeded in 8h | Two missed sweeps. **Was 12h** — calibrated for GitHub Actions' 13.3-hour gaps, which meant it could only fire on GitHub's own flakiness. A 3.2h rotation makes 8h mean something |
-| **The scheduler has stopped firing** | pg_cron is now the ONLY thing driving the pipeline, and its failure mode is silent: the data just stops being refreshed while every count stays plausible for days |
-| **Backlog flat ≥24h while runs report ok** | **The stall signature — five occurrences.** `written: 7386` twice, byte-identical |
-| Negative cache +20% in one interval | ~8,300 securities marked unanswerable in one afternoon (2026-08-13) |
-| Container >85% of its own limit | openbb-api OOM-killed at 1 GB by one probe; supabase-kong measured 81% |
+| A lane is past its deadline | Data that quietly stops being refreshed while every count stays plausible |
+| Dagster has gone silent | The daemon is the only thing driving the pipeline |
+| A run failed; an asset check started failing | A lane that fails for days behind a green page |
+| A sensor or schedule keeps failing | New fund filings were not picked up for ten days (December 2026): a failed tick launches no run |
+| Container >85% of its own limit | A service OOM-killed at 1 GB by one request |
 | **The cache did not store its canary**, twice in a row | `inactive=` and an oversized key both stop caching SILENTLY. Asked of http-cache's own `/canary` every hour, since 2026-11-01: the hit ratio it replaced measured how much repeat traffic there was, and fired on quiet days with the cache working |
 | Filesystem >80% | `/` was at 70% on 2026-08-27 and grows with every image pull |
 | **A correctness invariant is broken** | Any `market.data_defect` row > 0. An all-zero CUSIP once merged Accenture, Seagate, TE Connectivity and NXP into ONE security, with no error anywhere |
@@ -924,21 +712,12 @@ shows firing alerts — it just cannot mail them.
 Each rule's `description` in Grafana is its runbook. In general:
 
 ```bash
-# What did that resource actually report?
-select started_at, ok, skipped, written, remaining, left(error, 200)
-  from market.refresh_run where resource = '<name>' order by started_at desc limit 20;
-
-# Is the backlog moving?
-select sampled_at, depth from market.backlog_sample
- where backlog = 'pending_<x>' order by sampled_at desc limit 30;
-
-# A bare 502 with no body means the WORKER died — memory, not error handling:
-docker service logs muffin_supabase-functions --tail 200
+# Which lane, and what did its last run say? (skill: muffin-dagster-operations)
+#   Dagster: https://muffin-dagster.<domain>, or on the node:
+docker exec -i "$(docker ps -qf name=muffin_supabase-db)" psql -U postgres -d dagster -c \
+  "select left(run_id,8), pipeline_name, status, to_timestamp(end_time) from runs
+    where status = 'FAILURE' order by id desc limit 10"
 ```
-
-For a negative-cache spike, read the `market-repair-negative-cache` skill **before** clearing
-anything: a mark that was earned and a mark caused by a provider outage look identical in every
-count, and clearing an earned one re-asks a rate-limited provider for an answer already held.
 
 ### Secrets it needs
 
@@ -951,14 +730,9 @@ role stays inert.
 ### Adding a metric
 
 - A **domain** number: add it to `market.sample_universe()` — or add nothing at all, since every
-  market table's row count and size is already discovered from `pg_tables`, and every
-  `%_missing_at` column from `pg_attribute`.
-- A **backlog**: nothing to do. `backlogs_to_sample()` discovers anything named `pending_%`, and
-  the edge function calls `sample_backlog(name)` once per backlog. **The loop is in the function,
-  not in SQL, and that is not a style choice:** PostgreSQL arms the statement timer ONCE, and a
-  PostgREST RPC is one statement — so a single `sample_backlogs()` that looped internally could
-  never extend its own 8s budget (`set_config('statement_timeout', ...)` inside it does nothing)
-  and timed out at 8,068 ms. One RPC per backlog gets one budget per backlog.
+  market table's row count and size is already discovered from the catalogue.
+- A **lane**: nothing to do. Give its assets a freshness policy, and the Pipeline dashboard and the
+  deadline alert pick it up.
 - A **correctness invariant**: add a row to `market.data_defect`'s union. It is sampled hourly AND
   asserted on by market-verify, so one definition covers the trend and the gate.
 - An **infra** number: a scrape target in `stack/observability/prometheus.yml`, or a line in

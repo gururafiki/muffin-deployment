@@ -236,15 +236,3 @@ services:
               if auth == nil or auth == "" or auth:find("^%s*$") then
                 kong.service.request.clear_header("authorization")
               end
-
-  ## Edge Functions (JWT enforced by the runtime itself: VERIFY_JWT=true)
-  - name: functions-v1
-    url: http://supabase-functions:9000/
-    read_timeout: 150000
-    routes:
-      - name: functions-v1-all
-        strip_path: true
-        paths:
-          - /functions/v1/
-    plugins:
-      - name: cors

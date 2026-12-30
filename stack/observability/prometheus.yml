@@ -32,8 +32,8 @@ scrape_configs:
       - targets: ["node-exporter:9100"]
 
   # Provider calls: volume, cache hit ratio, latency and status class per provider.
-  # See stack/proxy/nginx.conf — the counters are Lua in a `log_by_lua_block`, and the KNOWN blind
-  # spot is that openbb-api's own outbound yfinance/finviz/FMP calls do not pass through the proxy.
+  # See stack/proxy/nginx.conf — the counters are Lua in a `log_by_lua_block`. What the agent's
+  # OpenBB server asks its own providers does not pass through the proxy.
   - job_name: http-cache
     static_configs:
       - targets: ["http-cache:8080"]
@@ -51,9 +51,8 @@ scrape_configs:
   # NOT YET. The ingestion worker will expose its own view of every provider call — requests,
   # THE WORKER'S OWN PROVIDER COUNTERS, and the one place they can be counted.
   #
-  # `http-cache` sits in FRONT of openbb-api, and openbb's egress does not pass through it —
-  # yfinance fetches via `curl_cffi` and ignores our base URLs. Importing the hub in-process moved
-  # that blind spot inside our own worker; `muffin_ingest.metrics` closes it.
+  # What openbb asks inside our worker does not pass through `http-cache`: yfinance fetches via
+  # `curl_cffi` and ignores our base URLs. `muffin_ingest.metrics` counts it.
   #
   # This job shipped COMMENTED OUT because it pointed at a port nothing listened on, and a
   # permanently-red target is the same failure as a permanently-red gate. It comes back with the

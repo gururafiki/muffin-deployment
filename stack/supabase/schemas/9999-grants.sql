@@ -1,9 +1,5 @@
 -- Re-issued because DROPPING A VIEW LOSES ITS ACL. Extracted from `relacl`, so this is
 -- what the database actually grants rather than a list of what someone expected.
-grant SELECT on market.backlog_drain to anon;
-grant SELECT on market.backlog_drain to ingest_rw;
-grant SELECT on market.backlog_drain to metrics_ro;
-grant SELECT on market.backlog_drain to service_role;
 grant SELECT on market.country_sector_performance to anon;
 grant SELECT on market.country_sector_performance to authenticated;
 grant SELECT on market.country_sector_performance to ingest_rw;
@@ -68,8 +64,6 @@ grant SELECT on market.pending_segment_alias to metrics_ro;
 grant SELECT on market.pending_segment_alias to service_role;
 grant SELECT on market.pending_ttm to ingest_rw;
 grant SELECT on market.pending_ttm to service_role;
-grant SELECT on market.pending_wikidata to ingest_rw;
-grant SELECT on market.pending_wikidata to service_role;
 grant SELECT on market.performance to anon;
 grant SELECT on market.performance to authenticated;
 grant SELECT on market.performance to ingest_rw;
@@ -83,11 +77,6 @@ grant SELECT on market.promotion_candidate to authenticated;
 grant SELECT on market.promotion_candidate to ingest_rw;
 grant SELECT on market.promotion_candidate to metrics_ro;
 grant SELECT on market.promotion_candidate to service_role;
-grant SELECT on market.resource_health to anon;
-grant SELECT on market.resource_health to authenticated;
-grant SELECT on market.resource_health to ingest_rw;
-grant SELECT on market.resource_health to metrics_ro;
-grant SELECT on market.resource_health to service_role;
 grant SELECT on market.second_line to anon;
 grant SELECT on market.second_line to authenticated;
 grant SELECT on market.second_line to ingest_rw;

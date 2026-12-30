@@ -31,7 +31,6 @@ secrets:
     external: true               # see the note on the portainer service
 
 volumes:
-  openbb-cache:
   # Cache entries are rebuildable by definition, but a rebuild costs a full re-fetch at the
   # providers' rate limits — which is the whole reason this exists.
   http-cache-data:
@@ -598,82 +597,6 @@ services:
         limits:
           memory: 256M
 
-  # Deno serverless functions at /functions/v1/<name>; function sources are
-  # staged by Ansible to /home/ubuntu/supabase/functions (main/ is the router).
-  supabase-functions:
-    # A TOP-LEVEL `labels:`, not `deploy.labels`. Container labels live in the TASK
-    # TEMPLATE, so a changed hash is a changed task and Swarm restarts it; a service label
-    # would update the service object and restart nothing, which is the mistake that made
-    # the config-hash fix for traefik a no-op when it first shipped.
-    #
-    # It is needed here because `main/index.ts` IS the service and is read once at start,
-    # so the worker's memory, wall-clock and CPU limits are fixed at that moment. Without
-    # this, a limit change is staged to disk, the deploy reports success, and the runtime
-    # keeps enforcing the old value with nothing reporting the difference.
-    labels:
-      - "muffin.config-hash={{ cfg_hash_functions | default('none') }}"
-    image: supabase/edge-runtime:v1.74.0
-    environment:
-      JWT_SECRET: "{{ supabase_jwt_secret }}"
-      SUPABASE_URL: http://supabase-kong:8000
-      SUPABASE_PUBLIC_URL: "https://{{ supabase_subdomain | default('supabase') }}.{{ domain }}"
-      SUPABASE_ANON_KEY: "{{ supabase_anon_key }}"
-      SUPABASE_SERVICE_ROLE_KEY: "{{ supabase_service_role_key }}"
-      SUPABASE_DB_URL: postgresql://postgres:{{ supabase_db_password }}@supabase-db:5432/postgres
-      # Every upstream is reached through http-cache, which is a read-through cache and nothing
-      # else — see stack/proxy/nginx.conf for the TTLs. Unset any of these and that provider is
-      # called directly, exactly as before; the defaults in `origins.ts` are the real origins, so
-      # removing the cache service cannot take ingestion down.
-      OPENBB_API_URL: "{{ 'http://http-cache:8080/openbb' if http_cache_enabled | default(true) else 'http://openbb-api:6900' }}"
-      SEC_WWW_BASE_URL: "{{ 'http://http-cache:8080/sec' if http_cache_enabled | default(true) else '' }}"
-      SEC_DATA_BASE_URL: "{{ 'http://http-cache:8080/sec-data' if http_cache_enabled | default(true) else '' }}"
-      SEC_FTS_BASE_URL: "{{ 'http://http-cache:8080/sec-fts' if http_cache_enabled | default(true) else '' }}"
-      OPENFIGI_BASE_URL: "{{ 'http://http-cache:8080/openfigi' if http_cache_enabled | default(true) else '' }}"
-      YAHOO_BASE_URL: "{{ 'http://http-cache:8080/yahoo' if http_cache_enabled | default(true) else '' }}"
-      WIKIDATA_BASE_URL: "{{ 'http://http-cache:8080/wikidata' if http_cache_enabled | default(true) else '' }}"
-      DART_BASE_URL: "{{ 'http://http-cache:8080/dart' if http_cache_enabled | default(true) else '' }}"
-      # India. Two origins: the results API (uncached — it is session-cookie'd) and the archives
-      # where the immutable XBRL instances live (cached a year).
-      NSE_BASE_URL: "{{ 'http://http-cache:8080/nse' if http_cache_enabled | default(true) else '' }}"
-      NSE_ARCHIVES_BASE_URL: "{{ 'http://http-cache:8080/nse-archives' if http_cache_enabled | default(true) else '' }}"
-      # China. Filing LINKS only — every CNINFO filing is a PDF (migration 183).
-      CNINFO_BASE_URL: "{{ 'http://http-cache:8080/cninfo' if http_cache_enabled | default(true) else '' }}"
-      CNINFO_ARCHIVES_BASE_URL: "{{ 'http://http-cache:8080/cninfo-static' if http_cache_enabled | default(true) else '' }}"
-      # OPTIONAL. Without it OpenFIGI allows 25 requests/min x 10 ISINs, so ticker resolution is
-      # incremental across runs; a free key raises that to 250 x 100 and finishes the backlog in one.
-      OPENFIGI_API_KEY: "{{ openfigi_api_key | default('') }}"
-      # Splits and dividends. Absent, `security-corporate-actions` reports it and does nothing
-      # rather than failing — the only corporate-action source, so its absence must be legible.
-      TIINGO_TOKEN: "{{ tiingo_token | default('') }}"
-      # National filing regulators, called DIRECTLY by market-refresh rather than through openbb.
-      DART_API_KEY: "{{ dart_api_key | default('') }}"
-      EDINET_API_KEY: "{{ edinet_api_key | default('') }}"
-      # Fundamentals for the securities someone opens. 25 calls a day, US listings only — which is
-      # useless as a backlog and ample on demand.
-      ALPHA_VANTAGE_API_KEY: "{{ alpha_vantage_api_key | default('') }}"
-      VERIFY_JWT: "true"
-    volumes:
-      - /home/ubuntu/supabase/functions:/home/deno/functions
-    command: ["start", "--main-service", "/home/deno/functions/main"]
-    networks:
-      - muffin-net
-    deploy:
-      replicas: 1
-      restart_policy:
-        condition: any
-        delay: 10s
-      resources:
-        limits:
-          # 512M -> 1G, and this is a STOP-GAP for a leak, not a fix for one. Measured 2026-09-09:
-          # the container is OOM-killed every 3-5 hours (kernel oom-kill at 07:24, 10:02, 12:25 and
-          # 17:12 UTC that day, anon-rss ~520 MB each time) and RSS climbs about 1 MB a minute from
-          # a fresh start regardless of which resource runs, so the ceiling only changes how often.
-          # A killed worker writes no refresh_run row, so every in-flight resource disappears
-          # silently — which is how security-cn-segments went unnoticed for two days.
-          # The nightly restart in ansible/muffin_stack.yml is the other half. Both go away when
-          # ingestion moves off the edge runtime (see the ingestion rework design in the umbrella).
-          memory: 1G
-
   # Public gateway (EXPOSED via Traefik: supabase.<domain>) — key-auth (anon /
   # service_role) + CORS in front of GoTrue and PostgREST. Config rendered by
   # Ansible from stack/supabase/kong.yml (no runtime env substitution needed).
@@ -708,8 +631,8 @@ services:
           # 512M -> 768M. Measured over the 7 days to 2026-09-09: kong sits between 89.7% and
           # 96.8% of its limit with no restart in the window, so this is a steady state near the
           # ceiling rather than a leak that a restart would clear. It is also the single gateway
-          # for the whole Supabase API — PostgREST, GoTrue and the edge functions all route
-          # through it — so an OOM here takes the app's entire data path down, not one feature.
+          # for the whole Supabase API — PostgREST and GoTrue both route through it — so an OOM here
+          # takes the app's entire data path down, not one feature.
           memory: 768M
       labels:
         - "traefik.enable=true"
@@ -764,22 +687,6 @@ services:
       SUPABASE_SERVICE_KEY: "{{ supabase_service_role_key }}"
       AUTH_JWT_SECRET: "{{ supabase_jwt_secret }}"
       ENABLED_FEATURES_LOGS_ALL: "false"
-      # THE MOUNT ALONE WAS NOT ENOUGH, AND THE PAGE'S OWN ERROR MESSAGE SENT ME THE WRONG WAY.
-      #
-      # Studio said "Edge functions could not be read from disk. The functions directory may be
-      # missing, not mounted into Studio, or unreadable" — and all three were false. Measured on
-      # the node 2026-08-22: the bind mount is present on the running service, and the container
-      # lists both `main/` and `market-refresh/` under /home/deno/functions quite happily.
-      #
-      # The real cause was in Studio's own log, one line:
-      #     AssertionError [ERR_ASSERTION]: EDGE_FUNCTIONS_MANAGEMENT_FOLDER is required
-      # It never looked, because it was not told where. Read the SERVICE LOG, not the page.
-      EDGE_FUNCTIONS_MANAGEMENT_FOLDER: /home/deno/functions
-    volumes:
-      # Studio's Functions page reads them off disk. READ-ONLY on purpose: self-hosted Studio
-      # cannot deploy a function anyway (Ansible copies them and edge-runtime serves them), so
-      # this makes the page work without implying it can write.
-      - /home/ubuntu/supabase/functions:/home/deno/functions:ro
     networks:
       - muffin-net
     deploy:
@@ -832,59 +739,6 @@ services:
         condition: any
       resources:
         limits:
-          memory: 1536M
-
-  # --- Market data: OpenBB REST API (internal) -----------------------------
-  # SAME IMAGE as openbb-mcp — `openbb-core` hard-depends on fastapi/uvicorn, so the
-  # OpenBB Platform REST app ships in the image we already build. This is just a
-  # second command against it; there is no separate repo, image or CI for this.
-  #
-  # It exists because the MCP endpoint can only be driven by an MCP client, and the
-  # `market-refresh` edge function needs plain HTTP. Route convention is
-  # `obb.x.y.z` -> `/api/v1/x/y/z` (278 paths; browsable at /docs, machine-readable
-  # at /openapi.json) — but NOTE the convention is not perfectly regular:
-  # `/api/v1/equity/price/performance` (slash) vs `/api/v1/etf/price_performance`
-  # (underscore). Check /openapi.json before adding a caller.
-  #
-  # NEVER give this Traefik labels: it has no authentication of any kind and it
-  # carries the provider API keys below.
-  openbb-api:
-    image: {{ image_openbb }}
-    command: ["uvicorn", "openbb_core.api.rest_api:app", "--host", "0.0.0.0", "--port", "6900"]
-    environment:
-      # Same provider credentials as openbb-mcp — keep the two in step. finviz,
-      # yfinance and sec need none; FMP is required for per-symbol price performance.
-      FMP_API_KEY: "{{ fmp_api_key | default('') }}"
-      FRED_API_KEY: "{{ fred_api_key | default('') }}"
-      ALPHA_VANTAGE_API_KEY: "{{ alpha_vantage_api_key | default('') }}"
-      TIINGO_TOKEN: "{{ tiingo_token | default('') }}"
-      BIZTOC_API_KEY: "{{ biztoc_api_key | default('') }}"
-    volumes:
-      # openbb downloads ~73 MB of SEC company directories (sec_company_filings.sqlite and friends)
-      # to validate symbols and map ETFs, into the container's WRITABLE LAYER. Measured 2026-08-28:
-      # openbb-api had run 42 hours across many deploys, because `docker stack deploy` only replaces
-      # a service whose SPEC changed — so this is NOT lost per deploy, only on an image bump, a node
-      # reboot or an OOM kill (which has happened, from a single exploratory probe). Persisting it
-      # removes a cold-start cliff where the first SEC-dependent request blocks on the re-download.
-      - openbb-cache:/root/OpenBBUserData/cache
-    networks:
-      - muffin-net
-    healthcheck:
-      test: ["CMD", "python", "-c", "import socket; s=socket.create_connection(('localhost',6900),2); s.close()"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 30s
-    deploy:
-      replicas: 1
-      restart_policy:
-        condition: any
-      resources:
-        limits:
-          # 1.5G since 2026-11-04 (decided by the user). At 1G it sat at 870-884 MiB (86%) from
-          # 11-01, a plateau rather than a leak, and kept `muffin-container-near-oom` firing; one
-          # exploratory catalogue request once OOM-killed it at the old limit. The node had 13 GiB
-          # available. Its callers shrink as Phases 6-8 move the edge resources off it.
           memory: 1536M
 
   # --- Self-hosted meta-search (internal) ---------------------------------
@@ -1104,8 +958,8 @@ services:
           memory: 512M
 
   # --- HTTP cache in front of every external market-data provider (internal) ------
-  # Read-through cache. Callers reach a provider through a base URL (`origins.ts`,
-  # `OPENBB_API_URL`, `OPENBB_MCP_URL`), so every cache decision lives in nginx.conf and no
+  # Read-through cache. Callers reach a provider through a base URL (muffin-ingest's
+  # `settings.CACHE_LOCATIONS`, `OPENBB_MCP_URL`), so every cache decision lives in nginx.conf and no
   # calling code knows a cache exists.
   #
   # NEVER GIVE THIS TRAEFIK LABELS. It proxies requests carrying provider API keys
@@ -1172,9 +1026,8 @@ services:
   # INGESTION. Three services from ONE image, differing only by `command`: one build, one pull, and
   # one thing to keep on a node whose ROOT filesystem is the scarce resource.
   #
-  # Nothing routes through here yet. The edge function still ingests everything; these stand the
-  # orchestrator up so families can be cut over one at a time, each behind its own migration. See
-  # docs/superpowers/specs/2026-09-09-ingestion-rework-design.md in the umbrella.
+  # Everything that writes market data runs here (design: the umbrella's
+  # docs/superpowers/specs/2026-09-09-ingestion-rework-design.md).
   # ---------------------------------------------------------------------------------------------
 
   # The code location: a gRPC server holding the assets. Kept separate from the daemon and the
@@ -1215,9 +1068,8 @@ services:
       # `acme_email` is reused rather than adding a secret: it is already this deployment's
       # operator contact (Let's Encrypt expiry notices), which is exactly what SEC is asking for.
       MUFFIN_USER_AGENT: "muffin-market/1.0 ({{ acme_email }})"
-      # Providers, through the cache, exactly as the edge function reaches them. Every default in
-      # `settings.py` is the REAL origin, so removing the cache degrades nothing — except DART,
-      # which Deno could not reach at all and which is documented as the one exception.
+      # Providers, through the cache. Every default in `settings.py` is the REAL origin, so removing
+      # the cache degrades nothing.
       HTTP_CACHE_URL: "http://http-cache:8080"
       OPENFIGI_API_KEY: "{{ openfigi_api_key | default('') }}"
       TIINGO_TOKEN: "{{ tiingo_token | default('') }}"

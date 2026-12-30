@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
 """Per-hostname egress visibility, for EVERY container, with no per-service configuration.
 
-WHY THIS EXISTS. `http-cache` sits in FRONT of openbb-api, so it sees requests *to* openbb — but
-openbb-api's own calls to yfinance/finviz/FMP never traverse it, and that is the rate limit which
-governs this whole pipeline. The same blind spot covers firecrawl's scraping, the agent's LLM calls
-and opensandbox. Labelling openbb requests by their `?provider=` parameter (PR #253) is an
-INFERENCE and works only because openbb happens to take that parameter; it does not generalise.
+WHY THIS EXISTS. `http-cache` sees only what is asked through it. The agent's OpenBB server calls its
+own providers, firecrawl scrapes, the agent calls its LLMs and opensandbox runs whatever it is given,
+and none of that passes through the cache.
 
 WHY SNI RATHER THAN conntrack + A DNS MAP. conntrack works at L3/L4, so by the time a packet leaves
 the hostname is resolved and gone and names have to be rebuilt from a DNS-response map — which needs
@@ -130,7 +128,7 @@ def container_map():
     A container on an overlay network reaches the internet through `docker_gwbridge`, so its
     ClientHello carries a 172.18.x source — while `.NetworkSettings.Networks` lists only the
     overlay 10.0.x address. Mapping the overlay alone leaves every external connection labelled
-    with a bare IP, which is the difference between "openbb-api called yfinance" and "something
+    with a bare IP, which is the difference between "openbb-mcp called yfinance" and "something
     called yfinance".
 
     `docker network inspect docker_gwbridge` names its endpoints `gateway_<sandboxid>` rather than

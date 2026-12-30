@@ -13,14 +13,7 @@
 # Reads only, with the ANON key — exactly what a visitor sees. If a check here fails on
 # data the ingest reported as successful, the RLS or the schema cache is the suspect.
 #
-# ONLY WHAT THE DAGSTER LANES WRITE, since 2026-11-08 (the user's decision). The checks over data
-# the market-refresh edge function still writes left: resource health (`refresh_run`), the
-# `*_missing_at` marks (whose resources retired and which nothing writes any more) and the
-# retention of the edge-pruned tables. Those resources answer to Grafana's alerts, not to this gate.
-# The views the app reads over Dagster data are still timed as anon. News joined on 2026-11-22, once
-# the Dagster news lane replaced the edge's `security-news`. Segment reconciliation and the
-# segment spine came back on 2026-11-16 (Phase 6 step 7): all four regulators' segments are Dagster
-# lanes since then.
+# Everything it checks is written by a Dagster lane. The views the app reads are timed as anon.
 name: Market data verify
 
 on:
