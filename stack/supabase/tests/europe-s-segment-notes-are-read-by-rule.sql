@@ -70,7 +70,7 @@ begin
     raise exception 'Gruppen (Atlas Copco''s group column) must read as the total';
   end if;
   -- A place is named in each language the reports use, one pattern a language: longer ones miss the key's size.
-  foreach label in array array['Rumänien', 'Ρουμανία', 'Románia', 'Roemenië', 'Nord- och Sydamerika', 'Nouvelles économies'] loop
+  foreach label in array array['Rumänien', 'Ρουμανία', 'Románia', 'Roemenië', 'Nord- och Sydamerika', 'Nouvelles économies', 'Mercado externo', 'Rúmenía'] loop
     if not exists (select 1 from market.segment_note_rule
                     where regulator = 'esef' and rule = 'revenue_member' and role = 'geography' and label ~ pattern) then
       raise exception '% must read as a place', label;
