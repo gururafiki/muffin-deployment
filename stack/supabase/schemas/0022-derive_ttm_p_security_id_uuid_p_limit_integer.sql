@@ -24,13 +24,47 @@ begin
   --    disagree (a restatement, a change of scope): no number rather than a wrong one. Judged in
   --    each metric's natural orientation, so capex, stored negative, is guarded as it was when
   --    it was stored positive, and a loss-making company's profitable Q4 is still derived.
+  --    THE YEAR IS THE QUARTERS' OWN SOURCE'S. A company's served year may come from a better source
+  --    than its quarters: a Korean filing's year beside Yahoo's quarters (2026-12-31). The year less
+  --    another source's quarters is no quarter, so there the year that source stated itself is taken
+  --    from its statement, on today's shares as the served figures are.
   create temporary table _q4 on commit drop as
-  select a.security_id, a.metric_code, a.as_of, a.value - q.s3 as value, a.currency_code,
+  with own_year as (
+    select st.security_id, f.metric_code, st.period_ending as as_of,
+           case when coalesce(c.share_count_power, 0) = 0 then f.sign * (st.data ->> f.field)::numeric
+                else round(f.sign * (st.data ->> f.field)::numeric
+                           / nullif(market.share_split_factor(st.security_id,
+                                      coalesce(st.share_basis, st.as_of::date), false), 0), 6) end as value,
+           st.currency as currency_code, st.source_code, st.fiscal_year, st.fiscal_period
+      from market.security_statement st
+      join _ttm_page pg on pg.security_id = st.security_id
+      join market.metric_source_field f on f.source_code = st.source_code and f.statement = st.statement
+      join market.metric c on c.code = f.metric_code and c.is_flow
+     where st.period_type = 'annual'
+       and jsonb_typeof(st.data -> f.field) = 'number'
+       and exists (select 1 from market.security_metric served
+                    where served.security_id = st.security_id and served.metric_code = f.metric_code
+                      and served.period_type = 'annual' and served.source_code <> st.source_code
+                      and served.as_of between st.period_ending - 10 and st.period_ending + 10)
+       -- A receipt's figures per share are restated by its own rule, which only the derivation knows.
+       and (coalesce(c.share_count_power, 0) = 0
+            or not exists (select 1 from market.security_share_unit u
+                            where u.security_id = st.security_id))
+  ), years as (
+    select a.security_id, a.metric_code, a.as_of, a.value, a.currency_code, a.source_code,
+           a.fiscal_year, a.fiscal_period, true as is_served
+      from market.security_metric a
+      join _ttm_page pg on pg.security_id = a.security_id
+     where a.period_type = 'annual'
+    union all
+    select o.*, false from own_year o
+  )
+  select distinct on (a.security_id, a.metric_code, a.as_of)
+         a.security_id, a.metric_code, a.as_of, a.value - q.s3 as value, a.currency_code,
          case when a.fiscal_period = 'FY' then a.fiscal_year end as fiscal_year,
          case when a.fiscal_period = 'FY' then 'Q4' end as fiscal_period
-    from market.security_metric a
+    from years a
     join market.metric mt on mt.code = a.metric_code and mt.is_flow
-    join _ttm_page pg on pg.security_id = a.security_id
    cross join lateral (select case when mt.is_outflow then -1 else 1 end as o) o
    cross join lateral (
      select count(*) as n, sum(m.value) as s3, min(m.as_of) as first_q, max(m.as_of) as last_q,
@@ -50,8 +84,7 @@ begin
                          where d.code = m.source_code and d.computed_from = a.source_code))
         and m.as_of > a.as_of - 300
         and m.as_of < a.as_of) q
-   where a.period_type = 'annual'
-     and q.n = 3
+   where q.n = 3
      and a.as_of - q.last_q between 80 and 120
      and q.last_q - q.first_q between 165 and 200
      and q.same_ccy
@@ -60,7 +93,9 @@ begin
        select 1 from market.security_metric x
         where x.security_id = a.security_id and x.metric_code = a.metric_code
           and x.period_type = 'quarter' and x.source_code <> 'derived-q4'
-          and x.as_of between a.as_of - 10 and a.as_of + 10);
+          and x.as_of between a.as_of - 10 and a.as_of + 10)
+   order by a.security_id, a.metric_code, a.as_of, a.is_served desc,
+            market.source_priority(a.source_code) desc;
 
   insert into market.security_metric
     (security_id, metric_code, period_type, as_of, value, currency_code, source_code, fetched_at,
