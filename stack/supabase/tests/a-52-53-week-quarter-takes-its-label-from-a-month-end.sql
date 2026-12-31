@@ -5,7 +5,8 @@
 -- where the wrong rule answers differently:
 --   (a) a 52/53-week quarter 12 days off is labelled;
 --   (b) the same company's Q1 2026, which Yahoo dates twice (19 and 11 days off): the nearer only;
---   (c) a 52/53-week ANNUAL row 15 days off stays unlabelled (quarters only);
+--   (c) a 52/53-week ANNUAL row 22 days off stays unlabelled: a year is found within 20 days
+--       (20261231120000), the 25 are for quarters only;
 --   (d) an ordinary calendar's quarter 15 days off stays unlabelled (52/53-week only);
 --   (e) two rows of one source within 10 days of one period both keep their label, as before.
 
@@ -51,8 +52,8 @@ insert into market.security_statement
   -- (b) one quarter dated twice by one source: 19 days before, and 11 days after
   ('00000000-0000-0000-0000-000000009301', 'income', date '2026-03-31', 'quarter', 'USD', '{"total_revenue": 2}'::jsonb, 'yfinance', now(), now(), null, null),
   ('00000000-0000-0000-0000-000000009301', 'income', date '2026-04-30', 'quarter', 'USD', '{"total_revenue": 3}'::jsonb, 'yfinance', now(), now(), null, null),
-  -- (c) an annual row 15 days after the 52/53-week year end
-  ('00000000-0000-0000-0000-000000009301', 'income', date '2025-09-15', 'annual',  'USD', '{"total_revenue": 4}'::jsonb, 'yfinance', now(), now(), null, null),
+  -- (c) an annual row 22 days after the 52/53-week year end
+  ('00000000-0000-0000-0000-000000009301', 'income', date '2025-09-22', 'annual',  'USD', '{"total_revenue": 4}'::jsonb, 'yfinance', now(), now(), null, null),
   -- (e) two rows of one source, 3 and 6 days from Q3: both within 10, both keep the label
   ('00000000-0000-0000-0000-000000009301', 'income', date '2026-07-09', 'quarter', 'USD', '{"total_revenue": 5}'::jsonb, 'yfinance', now(), now(), null, null),
   ('00000000-0000-0000-0000-000000009301', 'income', date '2026-07-18', 'quarter', 'USD', '{"total_revenue": 6}'::jsonb, 'yfinance', now(), now(), null, null),
@@ -87,9 +88,9 @@ begin
   end if;
 
   select fiscal_year || fiscal_period into lbl from market.security_statement
-   where security_id = club and period_ending = '2025-09-15';
+   where security_id = club and period_ending = '2025-09-22';
   if lbl is not null then
-    raise exception '(c) an annual row 15 days off must stay unlabelled (the wider window is for quarters); got %', lbl;
+    raise exception '(c) an annual row 22 days off must stay unlabelled (the 25-day window is for quarters); got %', lbl;
   end if;
 
   select fiscal_year || fiscal_period into lbl from market.security_statement
