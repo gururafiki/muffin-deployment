@@ -34,53 +34,6 @@ begin
      and m.security_id = src.security_id and m.period_type = src.metric_period_type
      and m.as_of = src.period_ending and m.source_code = src.source_code;
 
-  -- A LINE THE STATEMENT NO LONGER STATES IS WITHDRAWN, with what was worked out from it. A re-read
-  -- drops a line when its name turns out to mean another thing, and an upsert cannot take the old
-  -- figure back (migration 20261231110000). The other sources' statements of that day are asked again,
-  -- so a figure one of them states takes its place.
-  with gone as (
-    delete from market.security_metric m
-     using _src src
-      join market.metric_source_field f
-        on f.source_code = src.source_code and f.statement = src.statement
-     where jsonb_typeof(src.data -> f.field) is distinct from 'number'
-       and m.security_id = src.security_id
-       and m.source_code = src.source_code
-       and m.metric_code = f.metric_code
-       and m.period_type = src.metric_period_type
-       and m.as_of       = src.period_ending
-    returning m.security_id, m.metric_code, m.period_type, m.as_of
-  ),
-  worked_out as (
-    delete from market.security_metric d
-     using gone g
-     where d.security_id = g.security_id
-       and d.period_type = g.period_type
-       and d.as_of       = g.as_of
-       and d.source_code = 'derived'
-       and ((d.metric_code = 'free_cash_flow'
-             and g.metric_code in ('operating_cash_flow', 'capital_expenditure'))
-         or (d.metric_code = 'total_debt'
-             and g.metric_code in ('long_term_debt', 'short_term_debt')))
-    returning d.security_id
-  ),
-  asked_again as (
-    update market.security_statement st
-       set derived_at = null
-      from (select distinct security_id, period_type, as_of from gone) g
-     where st.security_id   = g.security_id
-       and st.period_ending = g.as_of
-       and case when lower(coalesce(st.period_type, 'annual')) in ('fy', 'annual') then 'annual'
-                when lower(st.period_type) like 'q%' then 'quarter'
-                else lower(st.period_type) end = g.period_type
-       and st.derived_at is not null
-    returning st.security_id
-  )
-  delete from market.ttm_derivation t
-   where t.security_id in (select security_id from gone
-                           union select security_id from worked_out
-                           union select security_id from asked_again);
-
   create temporary table _touched on commit drop as
   with ins as (
     insert into market.security_metric

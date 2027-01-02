@@ -1,261 +1,147 @@
--- A LINE A STATEMENT DROPS IS WITHDRAWN FROM THE SERVED FIGURES.
+-- A LINE A STATEMENT DROPS TAKES ITS SERVED FIGURE WITH IT.
 --
--- `derive_metrics_page` inserts and updates the lines a statement states. Nothing took back a line an
--- earlier reading of the same statement stated and the newest does not, so its figure stayed served
--- under that source, and no other source's could replace it, being of a lower rank. Measured
--- 2026-12-31 over one company in 32: 56 such figures of the SEC's, depreciation among them, and six of
--- the seven depreciation figures Yahoo also states differ from Yahoo's. (A figure whose whole statement
--- is gone is another case: `security_statement_retract` takes those, and what the old system left
--- behind stays, by the decision of 2026-12-31.)
+-- `derive_metrics_page` inserts and updates the lines a statement states. Nothing took back a line that a
+-- re-read of the same statement no longer states, so its figure stayed served under that source, and no
+-- other source's could replace it, being of a lower rank. Measured 2026-12-31: 1,437 statements serve 2,214
+-- figures they do not state. The SEC reader refuses a bank's fees as its revenue since 27 December, and the
+-- fees are still served. The accounts read from Japanese, Korean and Indian reports would do this
+-- routinely: a name Yahoo's newer years refute for a company is dropped from every year at once.
 --
--- The accounts read from Japanese, Korean and Indian reports would do this routinely: a name Yahoo's
--- newer years refute for a company is dropped from every year at once.
+-- `security_statement_retract` already does this for a statement that goes as a whole. This does it for a
+-- line, when the statement is written: the figure goes, with the free cash flow and total debt worked out
+-- from it, and the other sources' statements of that day are asked again, so one of them takes its place.
 --
--- So the page first deletes the lines its statements no longer state, with the free cash flow and total
--- debt worked out from them, and asks the other sources' statements of that day again.
---
--- THE REPAIR AT THE END puts the statements that hold such a figure back in the queue. It is run once.
+-- WHAT WAS LEFT BEHIND BEFORE TODAY IS NOT ALL STALE, so the page must not sweep it. Read by name on
+-- 2027-01-02, 1,278 of the 2,214 are stated by nobody else, and most of those are right: 897 belong to 52
+-- companies that changed their registration, where the new one's few lines had hidden the earlier one's
+-- until muffin-ingest#349 put the two together. So nothing is lost by this migration: the repair at the end
+-- replaces a figure only where another source's statement states it.
 -- Guard: `tests/a-line-a-statement-drops-is-withdrawn.sql`.
 
-CREATE OR REPLACE FUNCTION market.derive_metrics_page()
- RETURNS integer
- LANGUAGE plpgsql
-AS $function$
--- Works out the metrics of the statements in the temporary table `_src`, which
--- `market.derive_security_metrics` fills, and marks them done.
+create or replace function market.security_statement_line_dropped()
+ returns trigger
+ language plpgsql
+as $function$
 declare
-  v_written integer := 0;
-  v_extra   integer := 0;
+  v_old    jsonb := market.lines_to_read(old.source_code, old.statement, old.data);
+  v_new    jsonb := market.lines_to_read(new.source_code, new.statement, new.data);
+  v_period text  := case when lower(coalesce(new.period_type, 'annual')) in ('fy', 'annual') then 'annual'
+                         when lower(new.period_type) like 'q%' then 'quarter'
+                         else lower(new.period_type) end;
+  v_gone   text[];
 begin
-  -- WHAT ONE SHARE OF EACH STATEMENT IS ON THE LINE WE PRICE, TODAY. First what a share is: one unit of
-  -- the priced line may stand for several of the shares the company reports (migration
-  -- 20261227230000). Then the splits since the day the figures were stated. A receipt's own
-  -- "split" is a change of how many shares it stands for, which the first already says.
-  perform market.learn_share_units(array(select distinct security_id from _src where statement = 'income'));
-  update _src src
-     set share_factor = market.share_split_factor(src.security_id, src.share_basis,
-           -- By source: Yahoo states its figures per receipt, so a change of the receipt is one for them.
-           exists (select 1 from market.security_share_unit u
-                    where u.security_id = src.security_id and u.source_code = src.source_code))
-         / coalesce((select u.shares_per_unit from market.security_share_unit u
-                      where u.security_id = src.security_id and u.source_code = src.source_code
-                        and (u.applies_from is null or src.period_ending >= u.applies_from)), 1)
-   where src.statement = 'income';
-  -- A SHARE THAT STANDS FOR A MILLION OLD ONES SAYS NOTHING ABOUT THEM. Meridian (MRDN) has reverse-split
-  -- five times, 1 for 810 billion together, so its loss of two cents a share in 2011 would read as 16
-  -- billion. Its figures per share and share counts are left out, and any stated before are withdrawn.
-  update _src set share_factor = null
-   where statement = 'income' and (share_factor < 0.000001 or share_factor > 1000000);
-  delete from market.security_metric m
-   using _src src, market.metric c
-   where src.statement = 'income' and src.share_factor is null
-     and c.code = m.metric_code and c.share_count_power <> 0
-     and m.security_id = src.security_id and m.period_type = src.metric_period_type
-     and m.as_of = src.period_ending and m.source_code = src.source_code;
-
-  -- A LINE THE STATEMENT NO LONGER STATES IS WITHDRAWN, with what was worked out from it. A re-read
-  -- drops a line when its name turns out to mean another thing, and an upsert cannot take the old
-  -- figure back (migration 20261231110000). The other sources' statements of that day are asked again,
-  -- so a figure one of them states takes its place.
   with gone as (
     delete from market.security_metric m
-     using _src src
-      join market.metric_source_field f
-        on f.source_code = src.source_code and f.statement = src.statement
-     where jsonb_typeof(src.data -> f.field) is distinct from 'number'
-       and m.security_id = src.security_id
-       and m.source_code = src.source_code
+     using market.metric_source_field f
+     where f.source_code = new.source_code
+       and f.statement   = new.statement
+       and jsonb_typeof(v_old -> f.field) = 'number'
+       and jsonb_typeof(v_new -> f.field) is distinct from 'number'
+       and m.security_id = new.security_id
+       and m.source_code = new.source_code
        and m.metric_code = f.metric_code
-       and m.period_type = src.metric_period_type
-       and m.as_of       = src.period_ending
-    returning m.security_id, m.metric_code, m.period_type, m.as_of
-  ),
-  worked_out as (
-    delete from market.security_metric d
-     using gone g
-     where d.security_id = g.security_id
-       and d.period_type = g.period_type
-       and d.as_of       = g.as_of
-       and d.source_code = 'derived'
-       and ((d.metric_code = 'free_cash_flow'
-             and g.metric_code in ('operating_cash_flow', 'capital_expenditure'))
-         or (d.metric_code = 'total_debt'
-             and g.metric_code in ('long_term_debt', 'short_term_debt')))
-    returning d.security_id
-  ),
-  asked_again as (
-    update market.security_statement st
-       set derived_at = null
-      from (select distinct security_id, period_type, as_of from gone) g
-     where st.security_id   = g.security_id
-       and st.period_ending = g.as_of
-       and case when lower(coalesce(st.period_type, 'annual')) in ('fy', 'annual') then 'annual'
-                when lower(st.period_type) like 'q%' then 'quarter'
-                else lower(st.period_type) end = g.period_type
-       and st.derived_at is not null
-    returning st.security_id
+       and m.period_type = v_period
+       and m.as_of       = new.period_ending
+    returning m.metric_code
   )
-  delete from market.ttm_derivation t
-   where t.security_id in (select security_id from gone
-                           union select security_id from worked_out
-                           union select security_id from asked_again);
+  select array_agg(metric_code) into v_gone from gone;
+  if v_gone is null then
+    return null;
+  end if;
 
-  create temporary table _touched on commit drop as
-  with ins as (
-    insert into market.security_metric
-      (security_id, metric_code, period_type, as_of, value, currency_code, source_code, fetched_at,
-       fiscal_year, fiscal_period)
-    -- ONE STATEMENT PER METRIC KEY (5 in the header): the best source, then the newest.
-    select distinct on (src.security_id, f.metric_code, src.metric_period_type, src.period_ending)
-      src.security_id,
-      f.metric_code,
-      src.metric_period_type,
-      src.period_ending,
-      -- IN THE METRIC'S OWN SIGN: an outflow is negative (migration 20261108235000), and a
-      -- provider that states it as a positive payment carries `sign = -1`.
-      -- ON TODAY'S SHARES: a price is, so a figure per share stated before a split is not comparable
-      -- with one until it is restated (migration 20261227200000).
-      case m.share_count_power
-        when -1 then round(f.sign * (src.data ->> f.field)::numeric / src.share_factor, 6)
-        when  1 then round(f.sign * market.counted_shares((src.data ->> f.field)::numeric, src.net_income, src.eps)
-                           * src.share_factor)
-        else f.sign * (src.data ->> f.field)::numeric end,
-      src.currency,
-      src.source_code,
-      now(),
-      src.fiscal_year,
-      src.fiscal_period
-    from _src src
-    join market.metric_source_field f
-      on f.source_code = src.source_code
-     and f.statement   = src.statement
-    join market.metric m on m.code = f.metric_code
-    where jsonb_typeof(src.data -> f.field) = 'number'
-      and (coalesce(m.share_count_power, 0) = 0 or src.share_factor is not null)
-    order by src.security_id, f.metric_code, src.metric_period_type, src.period_ending,
-             market.source_priority(src.source_code) desc, src.as_of desc, src.source_code
-    on conflict (security_id, metric_code, period_type, as_of) do update
-      set value = excluded.value,
-          currency_code = excluded.currency_code,
-          source_code = excluded.source_code,
-          fetched_at = excluded.fetched_at,
-          fiscal_year = excluded.fiscal_year,
-          fiscal_period = excluded.fiscal_period
-      -- A FILING BEATS A PROVIDER'S SUMMARY. Without this the resource that ran last wins and the
-      -- served number depends on cron ordering — 17 years of XBRL quietly replaced by 4 periods of
-      -- yfinance, with nothing to show for it but a shorter chart.
-      where market.source_priority(excluded.source_code)
-         >= market.source_priority(market.security_metric.source_code)
-        and (market.security_metric.value, market.security_metric.currency_code,
-             market.security_metric.source_code, market.security_metric.fiscal_year,
-             market.security_metric.fiscal_period)
-            is distinct from
-            (excluded.value, excluded.currency_code, excluded.source_code, excluded.fiscal_year,
-             excluded.fiscal_period)
-    returning security_id, period_type, as_of
-  )
-  select security_id, period_type, as_of from ins;
+  delete from market.security_metric m
+   where m.security_id = new.security_id
+     and m.source_code = 'derived'
+     and m.period_type = v_period
+     and m.as_of       = new.period_ending
+     and ((m.metric_code = 'free_cash_flow' and v_gone && array['operating_cash_flow', 'capital_expenditure'])
+       or (m.metric_code = 'total_debt'     and v_gone && array['long_term_debt', 'short_term_debt']));
 
-  get diagnostics v_written = row_count;
-
-  insert into market.security_metric
-    (security_id, metric_code, period_type, as_of, value, currency_code, source_code, fetched_at,
-     fiscal_year, fiscal_period)
-  select ocf.security_id, 'free_cash_flow', ocf.period_type, ocf.as_of,
-         ocf.value - abs(capex.value), ocf.currency_code, 'derived', now(),
-         ocf.fiscal_year, ocf.fiscal_period
-    from market.security_metric ocf
-    join (select distinct security_id, period_type, as_of from _touched) t
-      on t.security_id = ocf.security_id and t.period_type = ocf.period_type and t.as_of = ocf.as_of
-    join market.security_metric capex
-      on capex.security_id = ocf.security_id
-     and capex.period_type = ocf.period_type
-     and capex.as_of       = ocf.as_of
-     and capex.metric_code = 'capital_expenditure'
-   where ocf.metric_code = 'operating_cash_flow'
-     and not exists (
-       select 1 from market.security_metric x
-        where x.security_id = ocf.security_id and x.period_type = ocf.period_type
-          and x.as_of = ocf.as_of and x.metric_code = 'free_cash_flow'
-          and x.source_code <> 'derived')
-  on conflict (security_id, metric_code, period_type, as_of) do update
-    set value = excluded.value, currency_code = excluded.currency_code,
-        source_code = excluded.source_code, fetched_at = excluded.fetched_at,
-        fiscal_year = excluded.fiscal_year, fiscal_period = excluded.fiscal_period
-    where market.source_priority(excluded.source_code)
-       >= market.source_priority(market.security_metric.source_code)
-      and (market.security_metric.value, market.security_metric.currency_code,
-           market.security_metric.source_code, market.security_metric.fiscal_year,
-           market.security_metric.fiscal_period)
-          is distinct from
-          (excluded.value, excluded.currency_code, excluded.source_code, excluded.fiscal_year,
-           excluded.fiscal_period);
-  get diagnostics v_extra = row_count;
-  v_written := v_written + v_extra;
-
-  insert into market.security_metric
-    (security_id, metric_code, period_type, as_of, value, currency_code, source_code, fetched_at,
-     fiscal_year, fiscal_period)
-  select ltd.security_id, 'total_debt', ltd.period_type, ltd.as_of,
-         ltd.value + coalesce(std.value, 0), ltd.currency_code, 'derived', now(),
-         ltd.fiscal_year, ltd.fiscal_period
-    from market.security_metric ltd
-    join (select distinct security_id, period_type, as_of from _touched) t
-      on t.security_id = ltd.security_id and t.period_type = ltd.period_type and t.as_of = ltd.as_of
-    left join market.security_metric std
-      on std.security_id = ltd.security_id
-     and std.period_type = ltd.period_type
-     and std.as_of       = ltd.as_of
-     and std.metric_code = 'short_term_debt'
-   where ltd.metric_code = 'long_term_debt'
-  on conflict (security_id, metric_code, period_type, as_of) do update
-    set value = excluded.value, currency_code = excluded.currency_code,
-        source_code = excluded.source_code, fetched_at = excluded.fetched_at,
-        fiscal_year = excluded.fiscal_year, fiscal_period = excluded.fiscal_period
-    where market.source_priority(excluded.source_code)
-       >= market.source_priority(market.security_metric.source_code)
-      and (market.security_metric.value, market.security_metric.currency_code,
-           market.security_metric.source_code, market.security_metric.fiscal_year,
-           market.security_metric.fiscal_period)
-          is distinct from
-          (excluded.value, excluded.currency_code, excluded.source_code, excluded.fiscal_year,
-           excluded.fiscal_period);
-  get diagnostics v_extra = row_count;
-  v_written := v_written + v_extra;
-
-  -- MARK WHAT WAS PROCESSED, keyed at the statement's own grain. Without this the page cannot
-  -- advance and every call returns the same rows — the defect migration 92 exists to correct.
-  -- THE PROVIDER IS PART OF THE GRAIN: once two providers can hold one period, marking without it
-  -- would mark the second done with only the first derived.
   update market.security_statement st
-     set derived_at = now()
-    from _src s
-   where st.security_id    = s.security_id
-     and st.source_code    = s.source_code
-     and st.statement      = s.statement
-     and st.period_ending  = s.period_ending
-     and st.period_type    = s.period_type;
+     set derived_at = null
+   where st.security_id   = new.security_id
+     and st.period_ending = new.period_ending
+     and case when lower(coalesce(st.period_type, 'annual')) in ('fy', 'annual') then 'annual'
+              when lower(st.period_type) like 'q%' then 'quarter'
+              else lower(st.period_type) end = v_period
+     and st.derived_at is not null;
 
-  drop table _touched;
-  return v_written;
+  delete from market.ttm_derivation t where t.security_id = new.security_id;
+  return null;
 end;
 $function$;
 
--- The statements with a figure served that they no longer state.
-update market.security_statement st
-   set derived_at = null
- where st.derived_at is not null
-   and exists (
-     select 1
-       from market.metric_source_field f
-       join market.security_metric m
-         on m.metric_code = f.metric_code
-        and m.security_id = st.security_id
-        and m.as_of       = st.period_ending
-        and m.source_code = st.source_code
-        and m.period_type = case when lower(coalesce(st.period_type, 'annual')) in ('fy', 'annual') then 'annual'
-                                 when lower(st.period_type) like 'q%' then 'quarter'
-                                 else lower(st.period_type) end
-      where f.source_code = st.source_code and f.statement = st.statement
-        and jsonb_typeof(market.lines_to_read(st.source_code, st.statement, st.data) -> f.field)
-              is distinct from 'number');
+drop trigger if exists security_statement_line_dropped on market.security_statement;
+create trigger security_statement_line_dropped
+  after update on market.security_statement
+  for each row when (old.data is distinct from new.data)
+  execute function market.security_statement_line_dropped();
+
+-- THE REPAIR: a figure its own statement does not state, where another source's statement of that day
+-- does. The figure goes and the day's statements are asked again. A sixty-fourth of the companies at a
+-- time, each side read once: asked figure by figure, it took 18 minutes.
+-- NOT WHERE ONLY THE RETIRED EDGE FUNCTION'S ROWS (`sec`) STATE IT. They give Booking and Dick's twice their
+-- profit, and a right figure would have made room for those.
+do $repair$
+declare
+  v_low   uuid;
+  v_high  uuid;
+  v_rows  integer;
+  v_total integer := 0;
+begin
+  for i in 0..63 loop
+    v_low  := (lpad(to_hex(i * 4), 2, '0') || '000000-0000-0000-0000-000000000000')::uuid;
+    v_high := (lpad(to_hex(i * 4 + 3), 2, '0') || 'ffffff-ffff-ffff-ffff-ffffffffffff')::uuid;
+    execute format($q$
+      with st as materialized (
+        select st.security_id, st.source_code, st.statement, st.period_ending,
+               market.lines_to_read(st.source_code, st.statement, st.data) as lines,
+               case when lower(coalesce(st.period_type, 'annual')) in ('fy', 'annual') then 'annual'
+                    when lower(st.period_type) like 'q%%' then 'quarter'
+                    else lower(st.period_type) end as metric_period
+          from market.security_statement st
+         where st.security_id between %1$L and %2$L),
+      served as materialized (
+        select m.security_id, m.metric_code, m.period_type, m.as_of, m.source_code, f.statement, f.field
+          from market.security_metric m
+          join market.metric_source_field f using (metric_code, source_code)
+         where m.security_id between %1$L and %2$L),
+      unstated as materialized (
+        select s.*
+          from st
+          join served s
+            on s.security_id = st.security_id and s.source_code = st.source_code
+           and s.statement = st.statement and s.as_of = st.period_ending and s.period_type = st.metric_period
+         where jsonb_typeof(st.lines -> s.field) is distinct from 'number'),
+      elsewhere as materialized (
+        select distinct u.security_id, u.metric_code, u.period_type, u.as_of, u.source_code
+          from unstated u
+          join st o
+            on o.security_id = u.security_id and o.period_ending = u.as_of
+           and o.metric_period = u.period_type and o.source_code not in (u.source_code, 'sec')
+          join market.metric_source_field g
+            on g.source_code = o.source_code and g.statement = o.statement and g.metric_code = u.metric_code
+         where jsonb_typeof(o.lines -> g.field) = 'number'),
+      gone as (
+        delete from market.security_metric m
+         using elsewhere e
+         where m.security_id = e.security_id and m.metric_code = e.metric_code
+           and m.period_type = e.period_type and m.as_of = e.as_of and m.source_code = e.source_code
+        returning m.security_id, m.period_type, m.as_of),
+      asked_again as (
+        update market.security_statement t
+           set derived_at = null
+          from (select distinct security_id, period_type, as_of from gone) g
+         where t.security_id = g.security_id and t.period_ending = g.as_of
+           and case when lower(coalesce(t.period_type, 'annual')) in ('fy', 'annual') then 'annual'
+                    when lower(t.period_type) like 'q%%' then 'quarter'
+                    else lower(t.period_type) end = g.period_type
+        returning t.security_id),
+      again as (
+        delete from market.ttm_derivation t where t.security_id in (select security_id from asked_again))
+      select count(*) from gone
+    $q$, v_low, v_high) into v_rows;
+    v_total := v_total + v_rows;
+  end loop;
+  raise notice 'figures another source states and their own statement does not: % replaced', v_total;
+end $repair$;
