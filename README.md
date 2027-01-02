@@ -16,6 +16,9 @@ config/      service configs (searxng, opensandbox, firecrawl)
 Images come from the sibling repos: `muffin-agent`, `openbb-mcp-docker`, `agent-chat-ui-docker`,
 `nuq-postgres-docker` (all `ghcr.io/gururafiki/*`).
 
+The node also serves [BeeLive](https://github.com/gururafiki/beelive) at `https://beelive.<domain>`. It is not a part of
+Muffin: one public static website, service `beelive`, which sends the same `deploy` signal when it has a new image.
+
 **`openbb-mcp-docker` is deployed twice, as two services from ONE image.** `openbb-core`
 hard-depends on fastapi/uvicorn, so the OpenBB Platform REST app ships in the same image as
 the MCP server — `openbb-api` is just a different command against it:

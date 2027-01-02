@@ -263,6 +263,32 @@ services:
         - "traefik.http.routers.app.tls.certresolver=cloudflare"
         - "traefik.http.services.app.loadbalancer.server.port=80"
 
+  # --- BeeLive (EXPOSED via Traefik: beelive.<domain>, public: no Access) --
+  # Not a part of Muffin: a website that only shares this node. Static files and their data served
+  # by nginx, built in gururafiki/beelive. It has no secrets, stores nothing and calls no service here.
+  beelive:
+    image: ghcr.io/gururafiki/beelive:latest
+    networks:
+      - muffin-net
+    deploy:
+      replicas: 1
+      # The old version answers until the new one is healthy (HEALTHCHECK in the image), and stays if it never is.
+      update_config:
+        order: start-first
+        failure_action: rollback
+      restart_policy:
+        condition: any
+      resources:
+        limits:
+          memory: 64M
+      labels:
+        - "traefik.enable=true"
+        - "traefik.swarm.network=muffin-net"
+        - "traefik.http.routers.beelive.rule=Host(`beelive.{{ domain }}`)"
+        - "traefik.http.routers.beelive.entrypoints=websecure"
+        - "traefik.http.routers.beelive.tls.certresolver=cloudflare"
+        - "traefik.http.services.beelive.loadbalancer.server.port=80"
+
   # --- LangGraph state + streaming (internal) -----------------------------
 
   langgraph-redis:
