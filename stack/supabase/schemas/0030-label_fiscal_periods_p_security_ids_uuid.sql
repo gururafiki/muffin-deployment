@@ -17,7 +17,11 @@ begin
            -- The widest window, so the period index serves the range; the rule narrows it below.
            and fp.period_end between st.period_ending - 25 and st.period_ending + 25
            and abs(fp.period_end - st.period_ending)
-               <= case when st.period_type = 'quarter' and fc.is_52_53_week then 25 else 10 end
+               <= case when st.period_type = 'quarter' and fc.is_52_53_week then 25
+                       -- A YEAR CLOSING ON THE 20TH: Yahoo dates it by the month's end, eleven days
+                       -- later, and the report by its own day. Two years never end that close.
+                       when st.period_type in ('annual', 'FY') then 20
+                       else 10 end
            -- `FY` is the retired spelling of `annual` (2,259 rows until step 2b converts them).
            and fp.fiscal_period = any (case st.period_type
                                          when 'annual'  then array['FY']
