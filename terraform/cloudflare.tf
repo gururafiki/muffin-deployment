@@ -29,9 +29,11 @@ locals {
   } : {}
   # Hostnames that stay PUBLIC (no Access app): the Supabase API gateway must be
   # reachable by browsers/native apps directly — it is protected by its own
-  # anon-key + JWT + RLS layers (standard Supabase exposure).
+  # anon-key + JWT + RLS layers (standard Supabase exposure). And BeeLive, a website
+  # without accounts or secrets, whose phone app loads its numbers from there.
   cf_public_hostnames = local.cf_enabled ? {
     supabase = "${var.cloudflare_supabase_subdomain}.${var.cloudflare_domain}"
+    beelive  = "beelive.${var.cloudflare_domain}"
   } : {}
   # Service token needs the "Access: Service Tokens: Edit" permission on the API token. Off by
   # default so a DNS+Access-only token works; enable for programmatic API access.
